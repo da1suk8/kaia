@@ -143,6 +143,7 @@ var HomiFlags = []cli.Flag{
 	altsrc.NewInt64Flag(pragueCompatibleBlockNumberFlag),
 	altsrc.NewInt64Flag(osakaCompatibleBlockNumberFlag),
 	altsrc.NewInt64Flag(permissionlessCompatibleBlockNumberFlag),
+	altsrc.NewInt64Flag(amsterdamCompatibleBlockNumberFlag),
 	altsrc.NewUint64Flag(vrankEpochFlag),
 	altsrc.NewBoolFlag(publicDelegationFlag),
 	altsrc.NewInt64Flag(pfsThresholdFlag),
@@ -841,6 +842,9 @@ func Gen(ctx *cli.Context) error {
 	genesisJson.Config.PragueCompatibleBlock = big.NewInt(ctx.Int64(pragueCompatibleBlockNumberFlag.Name))
 	genesisJson.Config.OsakaCompatibleBlock = big.NewInt(ctx.Int64(osakaCompatibleBlockNumberFlag.Name))
 	genesisJson.Config.PermissionlessCompatibleBlock = big.NewInt(ctx.Int64(permissionlessCompatibleBlockNumberFlag.Name))
+	if ctx.IsSet(amsterdamCompatibleBlockNumberFlag.Name) {
+		genesisJson.Config.AmsterdamCompatibleBlock = big.NewInt(ctx.Int64(amsterdamCompatibleBlockNumberFlag.Name))
+	}
 	if epoch := ctx.Uint64(vrankEpochFlag.Name); epoch != params.DefaultVRankEpoch {
 		genesisJson.Config.VRankEpoch = epoch
 	}

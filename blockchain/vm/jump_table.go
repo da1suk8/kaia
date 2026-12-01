@@ -66,6 +66,7 @@ var (
 	PragueInstructionSet         = newPragueInstructionSet()
 	OsakaInstructionSet          = newOsakaInstructionSet()
 	PermissionlessInstructionSet = newPermissionlessInstructionSet()
+	AmsterdamInstructionSet      = newAmsterdamInstructionSet()
 )
 
 // JumpTable contains the EVM opcodes supported at a given fork.
@@ -82,6 +83,11 @@ func copyJumpTable(source *JumpTable) *JumpTable {
 		}
 	}
 	return &dest
+}
+
+func newAmsterdamInstructionSet() JumpTable {
+	instructionSet := newPermissionlessInstructionSet()
+	return instructionSet
 }
 
 func newPermissionlessInstructionSet() JumpTable {

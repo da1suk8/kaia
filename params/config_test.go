@@ -60,6 +60,41 @@ func TestChainConfig_CheckPermissionlessConfig(t *testing.T) {
 	assert.NoError(t, KairosChainConfig.CheckPermissionlessConfig())
 }
 
+func TestChainConfig_AmsterdamFork(t *testing.T) {
+	far := big.NewInt(1 << 40)
+
+	// No fork block on the public networks or in the default test config.
+	for _, config := range []*ChainConfig{MainnetChainConfig, KairosChainConfig, TestChainConfig} {
+		assert.Nil(t, config.AmsterdamCompatibleBlock)
+		assert.False(t, config.IsAmsterdamForkEnabled(far))
+		assert.False(t, config.Rules(far).IsAmsterdam)
+	}
+	assert.True(t, TestKaiaConfig("amsterdam").Rules(big.NewInt(0)).IsAmsterdam)
+
+	config := TestKaiaConfig("permissionless")
+	config.AmsterdamCompatibleBlock = big.NewInt(50)
+	assert.NoError(t, config.CheckConfigForkOrder())
+	assert.False(t, config.Rules(big.NewInt(49)).IsAmsterdam)
+	assert.True(t, config.Rules(big.NewInt(50)).IsAmsterdam)
+	assert.True(t, config.Rules(big.NewInt(51)).IsAmsterdam)
+	assert.Equal(t, big.NewInt(50), config.Copy().AmsterdamCompatibleBlock)
+
+	// The fork comes after Permissionless.
+	misordered := config.Copy()
+	misordered.PermissionlessCompatibleBlock = big.NewInt(100)
+	assert.ErrorContains(t, misordered.CheckConfigForkOrder(), "unsupported fork ordering")
+
+	// Moving the fork block after it has passed is incompatible.
+	moved := config.Copy()
+	moved.AmsterdamCompatibleBlock = big.NewInt(60)
+	compatErr := config.CheckCompatible(moved, 55)
+	if assert.NotNil(t, compatErr) {
+		assert.Equal(t, "Amsterdam Block", compatErr.What)
+		assert.Equal(t, uint64(49), compatErr.RewindTo)
+	}
+	assert.Nil(t, config.CheckCompatible(moved, 40))
+}
+
 func TestChainConfig_Copy(t *testing.T) {
 	// Temporarily modify MainnetChainConfig to simulate copying `nil` field.
 	savedBlock := MainnetChainConfig.LondonCompatibleBlock

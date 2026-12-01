@@ -538,6 +538,14 @@ var (
 		Aliases: []string{"genesis.hardfork.permissionless-compatible-blocknumber"},
 	}
 
+	// "Amsterdam" is a placeholder fork name. Unlike the forks above, the genesis
+	// gets no amsterdamCompatibleBlock unless this flag is set.
+	amsterdamCompatibleBlockNumberFlag = &cli.Int64Flag{
+		Name:    "amsterdam-compatible-blocknumber",
+		Usage:   "amsterdamCompatible blockNumber (not set = no fork)",
+		Aliases: []string{"genesis.hardfork.amsterdam-compatible-blocknumber"},
+	}
+
 	vrankEpochFlag = &cli.Uint64Flag{
 		Name:    "vrank-epoch",
 		Usage:   "VRank epoch block interval for permissionless mode (default: 86400)",

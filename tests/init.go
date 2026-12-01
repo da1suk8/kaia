@@ -132,6 +132,25 @@ var Forks = map[string]*params.ChainConfig{
 			Osaka: params.DefaultOsakaBlobConfig,
 		},
 	},
+	"Amsterdam": {
+		ChainID:                  big.NewInt(1),
+		IstanbulCompatibleBlock:  new(big.Int),
+		LondonCompatibleBlock:    new(big.Int),
+		EthTxTypeCompatibleBlock: new(big.Int),
+		MagmaCompatibleBlock:     new(big.Int),
+		KoreCompatibleBlock:      new(big.Int),
+		Kip103CompatibleBlock:    new(big.Int),
+		ShanghaiCompatibleBlock:  new(big.Int),
+		CancunCompatibleBlock:    new(big.Int),
+		KaiaCompatibleBlock:      new(big.Int),
+		Kip160CompatibleBlock:    new(big.Int),
+		PragueCompatibleBlock:    new(big.Int),
+		OsakaCompatibleBlock:     new(big.Int),
+		AmsterdamCompatibleBlock: new(big.Int),
+		BlobScheduleConfig: &params.BlobScheduleConfig{
+			Osaka: params.DefaultOsakaBlobConfig,
+		},
+	},
 }
 
 // UnsupportedForkError is returned when a test requests a fork that isn't implemented.
