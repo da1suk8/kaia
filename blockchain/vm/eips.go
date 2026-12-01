@@ -59,6 +59,8 @@ func EnableEIP(eipNum int, jt *JumpTable) error {
 		enable7702(jt)
 	case 7939:
 		enable7939(jt)
+	case 8024:
+		enable8024(jt)
 	default:
 		return fmt.Errorf("undefined eip %d", eipNum)
 	}
@@ -365,6 +367,31 @@ func enable7939(jt *JumpTable) {
 		constantGas: GasFastStep,
 		minStack:    minStack(1, 1),
 		maxStack:    maxStack(1, 1),
+	}
+}
+
+// enable8024 applies EIP-8024 (DUPN, SWAPN, EXCHANGE)
+func enable8024(jt *JumpTable) {
+	jt[DUPN] = &operation{
+		execute:         opDupN,
+		constantGas:     GasFastestStep,
+		minStack:        minStack(1, 0),
+		maxStack:        maxStack(0, 1),
+		computationCost: params.DupNComputationCost,
+	}
+	jt[SWAPN] = &operation{
+		execute:         opSwapN,
+		constantGas:     GasFastestStep,
+		minStack:        minStack(2, 0),
+		maxStack:        maxStack(0, 0),
+		computationCost: params.SwapNComputationCost,
+	}
+	jt[EXCHANGE] = &operation{
+		execute:         opExchange,
+		constantGas:     GasFastestStep,
+		minStack:        minStack(2, 0),
+		maxStack:        maxStack(0, 0),
+		computationCost: params.ExchangeComputationCost,
 	}
 }
 

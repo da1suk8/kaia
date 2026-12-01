@@ -24,6 +24,7 @@ package vm
 
 import (
 	"errors"
+	"fmt"
 )
 
 // List execution errors
@@ -51,3 +52,31 @@ var (
 	// never returned to outside callers.
 	errStopToken = errors.New("stop token")
 )
+
+// ErrStackUnderflow wraps an evm error when the items on the stack less
+// than the minimal requirement.
+type ErrStackUnderflow struct {
+	stackLen int
+	required int
+}
+
+func (e ErrStackUnderflow) Error() string {
+	return fmt.Sprintf("stack underflow (%d <=> %d)", e.stackLen, e.required)
+}
+
+func (e ErrStackUnderflow) Unwrap() error {
+	return errors.New("stack underflow")
+}
+
+// ErrInvalidOpCode wraps an evm error when an invalid opcode is encountered.
+type ErrInvalidOpCode struct {
+	opcode  OpCode
+	operand *byte
+}
+
+func (e *ErrInvalidOpCode) Error() string {
+	if e.operand != nil {
+		return fmt.Sprintf("invalid opcode: %s (operand: 0x%02x)", e.opcode, *e.operand)
+	}
+	return fmt.Sprintf("invalid opcode: %s", e.opcode)
+}

@@ -87,6 +87,7 @@ func copyJumpTable(source *JumpTable) *JumpTable {
 
 func newAmsterdamInstructionSet() JumpTable {
 	instructionSet := newPermissionlessInstructionSet()
+	enable8024(&instructionSet) // EIP-8024 (Backward compatible SWAPN, DUPN, EXCHANGE)
 	return instructionSet
 }
 

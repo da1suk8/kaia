@@ -619,3 +619,168 @@ func TestDelegatedAccountAccessCost(t *testing.T) {
 		}
 	}
 }
+
+// TestEIP8024 runs DUPN, SWAPN and EXCHANGE through the whole interpreter on both
+// sides of the fork block. Before the fork the three opcodes are undefined. JUMPDEST
+// analysis is the same on both sides.
+func TestEIP8024(t *testing.T) {
+	const forkBlock = 50
+	config := params.TestKaiaConfig("permissionless")
+	config.AmsterdamCompatibleBlock = big.NewInt(forkBlock)
+
+	var (
+		// pushes puts 1..n on the stack, n on top.
+		pushes = func(n int) string {
+			var sb strings.Builder
+			for i := 1; i <= n; i++ {
+				fmt.Fprintf(&sb, "60%02x", i)
+			}
+			return sb.String()
+		}
+		rep       = strings.Repeat
+		word      = func(v byte) string { return fmt.Sprintf("%064x", v) }
+		storeTop0 = "5f52"     // PUSH0 MSTORE: pop the top into memory[0x00]
+		storeTop1 = "602052"   // PUSH1 0x20 MSTORE
+		storeTop2 = "604052"   // PUSH1 0x40 MSTORE
+		return1   = "60205ff3" // PUSH1 0x20 PUSH0 RETURN
+		return2   = "60405ff3"
+		return3   = "60605ff3"
+		pop       = "50"
+		push0     = "5f"
+	)
+
+	tests := []struct {
+		name    string
+		codeHex string
+		// after the fork
+		wantRet string
+		wantErr string
+		// before the fork; empty means the same as after
+		wantRetBefore string
+		wantErrBefore string
+	}{
+		{
+			name:          "DUPN 17 copies the 17th item",
+			codeHex:       pushes(17) + "e680" + storeTop0 + return1,
+			wantRet:       word(1),
+			wantErrBefore: "invalid opcode 0xe6",
+		},
+		{
+			name:          "SWAPN 17 swaps the top with the 18th item",
+			codeHex:       pushes(18) + "e780" + storeTop0 + rep(pop, 16) + storeTop1 + return2,
+			wantRet:       word(1) + word(18),
+			wantErrBefore: "invalid opcode 0xe7",
+		},
+		{
+			name:          "EXCHANGE 1 2 swaps the 2nd and 3rd items",
+			codeHex:       "600a600b600c" + "e88e" + storeTop0 + storeTop1 + storeTop2 + return3,
+			wantRet:       word(0x0c) + word(0x0a) + word(0x0b),
+			wantErrBefore: "invalid opcode 0xe8",
+		},
+		{
+			name:          "EXCHANGE 1 29 swaps the 2nd and 30th items",
+			codeHex:       pushes(30) + "e88f" + pop + storeTop0 + rep(pop, 27) + storeTop1 + return2,
+			wantRet:       word(1) + word(29),
+			wantErrBefore: "invalid opcode 0xe8",
+		},
+		{
+			name:          "immediate 0x5b (JUMPDEST) is invalid",
+			codeHex:       push0 + "e65b",
+			wantErr:       "invalid opcode: DUPN (operand: 0x5b)",
+			wantErrBefore: "invalid opcode 0xe6",
+		},
+		{
+			name:          "immediate 0x60 (PUSH1) is invalid",
+			codeHex:       push0 + "e6605b",
+			wantErr:       "invalid opcode: DUPN (operand: 0x60)",
+			wantErrBefore: "invalid opcode 0xe6",
+		},
+		{
+			name:          "EXCHANGE immediate 0x52 is invalid",
+			codeHex:       push0 + push0 + "e852",
+			wantErr:       "invalid opcode: EXCHANGE (operand: 0x52)",
+			wantErrBefore: "invalid opcode 0xe8",
+		},
+		{
+			// PUSH1 4, JUMP, 0xe6, JUMPDEST: the 0x5b after 0xe6 stays a jump target.
+			name:    "jump over 0xe6 0x5b",
+			codeHex: "600456" + "e65b" + "6001" + storeTop0 + return1,
+			wantRet: word(1),
+		},
+		{
+			// PUSH1 5, JUMP, 0xe6, PUSH1 0x5b: the 0x5b is PUSH data, never a jump target.
+			name:    "jump into the PUSH data after 0xe6",
+			codeHex: "600556" + "e6605b" + "00",
+			wantErr: "evm: invalid jump destination",
+		},
+		{
+			name:          "DUPN without immediate reads 0x00 (n = 145)",
+			codeHex:       rep(push0, 145) + "e6",
+			wantErrBefore: "invalid opcode 0xe6",
+		},
+		{
+			name:          "DUPN without immediate, 144 items",
+			codeHex:       rep(push0, 144) + "e6",
+			wantErr:       "stack underflow (144 <=> 145)",
+			wantErrBefore: "invalid opcode 0xe6",
+		},
+		{
+			name:          "SWAPN without immediate reads 0x00 (n = 145)",
+			codeHex:       rep(push0, 146) + "e7",
+			wantErrBefore: "invalid opcode 0xe7",
+		},
+		{
+			name:          "SWAPN without immediate, 145 items",
+			codeHex:       rep(push0, 145) + "e7",
+			wantErr:       "stack underflow (145 <=> 146)",
+			wantErrBefore: "invalid opcode 0xe7",
+		},
+		{
+			name:          "EXCHANGE without immediate reads 0x00 (n, m = 9, 16)",
+			codeHex:       rep(push0, 17) + "e8",
+			wantErrBefore: "invalid opcode 0xe8",
+		},
+		{
+			name:          "EXCHANGE without immediate, 16 items",
+			codeHex:       rep(push0, 16) + "e8",
+			wantErr:       "stack underflow (16 <=> 17)",
+			wantErrBefore: "invalid opcode 0xe8",
+		},
+		{
+			name:          "DUPN on a full stack",
+			codeHex:       rep(push0, 1024) + "e680",
+			wantErr:       "stack limit reached 1024 (1023)",
+			wantErrBefore: "invalid opcode 0xe6",
+		},
+	}
+
+	run := func(codeHex string, blockNumber int64) (string, string) {
+		ret, _, err := Execute(common.FromHex(codeHex), nil, &Config{
+			ChainConfig: config,
+			BlockNumber: big.NewInt(blockNumber),
+			GasLimit:    1_000_000,
+		})
+		if err != nil {
+			return "", err.Error()
+		}
+		return common.Bytes2Hex(ret), ""
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ret, errMsg := run(tc.codeHex, forkBlock)
+			if ret != tc.wantRet || errMsg != tc.wantErr {
+				t.Errorf("after the fork: ret %q err %q, want ret %q err %q", ret, errMsg, tc.wantRet, tc.wantErr)
+			}
+
+			wantRet, wantErr := tc.wantRetBefore, tc.wantErrBefore
+			if wantRet == "" && wantErr == "" {
+				wantRet, wantErr = tc.wantRet, tc.wantErr
+			}
+			ret, errMsg = run(tc.codeHex, forkBlock-1)
+			if ret != wantRet || errMsg != wantErr {
+				t.Errorf("before the fork: ret %q err %q, want ret %q err %q", ret, errMsg, wantRet, wantErr)
+			}
+		})
+	}
+}

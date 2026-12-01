@@ -218,6 +218,13 @@ const (
 	// computation cost added at PermissionlessCompatible
 	ClzComputationCost = 165
 
+	// computation cost added at AmsterdamCompatible (EIP-8024)
+	// PROVISIONAL: not measured. Each value is the highest existing entry of the
+	// same family, so that the execution time limit is not undercounted.
+	DupNComputationCost     = Dup15ComputationCost // 237, highest of Dup1..Dup16
+	SwapNComputationCost    = Swap7ComputationCost // 199, highest of Swap1..Swap16
+	ExchangeComputationCost = Swap7ComputationCost // 199, a swap of two stack items like SWAPN
+
 	OpcodeComputationCostLimit         = 100000000      // 100ms
 	OpcodeComputationCostLimitCancun   = 150000000      // 150ms
 	OpcodeComputationCostLimitInfinite = math.MaxUint64 // pass it to disable computation cost checks

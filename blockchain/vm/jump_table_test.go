@@ -96,3 +96,25 @@ func TestChangeGasCostForTestKeepsSharedTableIntact(t *testing.T) {
 	require.Equal(t, params.WarmStorageReadCostEIP2929, evm.Config.JumpTable[EXTCODEHASH].constantGas)
 	require.Equal(t, before, OsakaInstructionSet[EXTCODEHASH].constantGas)
 }
+
+// The EIP-8024 opcodes are defined only from the Amsterdam table on.
+func TestEIP8024JumpTable(t *testing.T) {
+	want := map[OpCode]uint64{
+		DUPN:     params.DupNComputationCost,
+		SWAPN:    params.SwapNComputationCost,
+		EXCHANGE: params.ExchangeComputationCost,
+	}
+	for op, computationCost := range want {
+		require.Nil(t, OsakaInstructionSet[op], op.String())
+		require.Nil(t, PermissionlessInstructionSet[op], op.String())
+
+		operation := AmsterdamInstructionSet[op]
+		require.NotNil(t, operation, op.String())
+		require.Equal(t, uint64(3), operation.constantGas, op.String())
+		require.Nil(t, operation.dynamicGas, op.String())
+		require.Equal(t, computationCost, operation.computationCost, op.String())
+	}
+	require.Equal(t, uint64(237), AmsterdamInstructionSet[DUPN].computationCost)
+	require.Equal(t, uint64(199), AmsterdamInstructionSet[SWAPN].computationCost)
+	require.Equal(t, uint64(199), AmsterdamInstructionSet[EXCHANGE].computationCost)
+}
