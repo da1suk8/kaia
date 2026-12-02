@@ -23,10 +23,47 @@
 package vm
 
 import (
+	"fmt"
+
 	"github.com/holiman/uint256"
 	"github.com/kaiachain/kaia/common"
 	"github.com/kaiachain/kaia/common/math"
+	"github.com/kaiachain/kaia/params"
 )
+
+// CheckMaxInitCodeSize checks the size of contract initcode against the protocol-defined limit.
+// The limit is 49152 bytes since Shanghai (EIP-3860) and 131072 bytes since Amsterdam (EIP-7954).
+func CheckMaxInitCodeSize(rules *params.Rules, size uint64) error {
+	if rules.IsAmsterdam {
+		if size > params.MaxInitCodeSizeAmsterdam {
+			return fmt.Errorf("%w: code size %v limit %v", ErrMaxInitCodeSizeExceeded, size, params.MaxInitCodeSizeAmsterdam)
+		}
+	} else if rules.IsShanghai {
+		if size > params.MaxInitCodeSize {
+			return fmt.Errorf("%w: code size %v limit %v", ErrMaxInitCodeSizeExceeded, size, params.MaxInitCodeSize)
+		}
+	}
+	return nil
+}
+
+// CheckMaxCodeSize checks the size of contract code against the protocol-defined limit.
+// The limit is 24576 bytes (EIP-170, active from genesis in Kaia) and 65536 bytes since
+// Amsterdam (EIP-7954).
+//
+// Unlike go-ethereum, the error is returned unwrapped. The receipt status is consensus data
+// in Kaia and it is looked up by error identity (blockchain.getReceiptStatusFromErrTxFailed),
+// so a wrapped error would turn ReceiptStatuserrMaxCodeSizeExceed (0x06) into
+// ReceiptStatusErrDefault (0x02).
+func CheckMaxCodeSize(rules *params.Rules, size uint64) error {
+	if rules.IsAmsterdam {
+		if size > params.MaxCodeSizeAmsterdam {
+			return ErrMaxCodeSizeExceeded
+		}
+	} else if size > params.MaxCodeSize {
+		return ErrMaxCodeSizeExceeded
+	}
+	return nil
+}
 
 // calcMemSize64 calculates the required memory size, and returns
 // the size and whether the result overflowed uint64

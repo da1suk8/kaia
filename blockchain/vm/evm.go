@@ -585,8 +585,8 @@ func (evm *EVM) create(caller types.ContractRef, codeAndHash *codeAndHash, gas u
 
 	// Check whether the max code size has been exceeded.
 	// Note that EIP-170 is default in Kaia.
-	if err == nil && len(ret) > params.MaxCodeSize {
-		err = ErrMaxCodeSizeExceeded
+	if err == nil {
+		err = CheckMaxCodeSize(&evm.chainRules, uint64(len(ret)))
 	}
 
 	// Reject code starting with 0xEF if Prague hardfork is enabled.

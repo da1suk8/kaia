@@ -38,6 +38,7 @@ var (
 	ErrTotalTimeLimitReached             = errors.New("reached the total execution time limit for txs in a block")
 	ErrOpcodeComputationCostLimitReached = errors.New("reached the opcode computation cost limit")
 	ErrFailedOnSetCode                   = errors.New("failed on setting code to an account")
+	ErrMaxInitCodeSizeExceeded           = errors.New("max initcode size exceeded")
 
 	// EVM internal errors
 	ErrWriteProtection       = errors.New("evm: write protection")

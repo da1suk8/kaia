@@ -26,6 +26,7 @@ import (
 	"errors"
 
 	"github.com/kaiachain/kaia/blockchain/types"
+	"github.com/kaiachain/kaia/blockchain/vm"
 )
 
 var (
@@ -82,8 +83,9 @@ var (
 	ErrAlreadyNonceExistInPool = errors.New("there is another tx which has the same nonce in the tx pool")
 
 	// ErrMaxInitCodeSizeExceeded is returned if creation transaction provides the init code bigger
-	// than init code size limit.
-	ErrMaxInitCodeSizeExceeded = errors.New("max initcode size exceeded")
+	// than init code size limit. It is the same value as vm.ErrMaxInitCodeSizeExceeded, which
+	// vm.CheckMaxInitCodeSize wraps.
+	ErrMaxInitCodeSizeExceeded = vm.ErrMaxInitCodeSizeExceeded
 
 	// ErrInsufficientFunds is returned if the total cost of executing a transaction
 	// is higher than the balance of the user's account.

@@ -34,6 +34,7 @@ import (
 
 	"github.com/kaiachain/kaia/blockchain/state"
 	"github.com/kaiachain/kaia/blockchain/types"
+	"github.com/kaiachain/kaia/blockchain/vm"
 	"github.com/kaiachain/kaia/common"
 	"github.com/kaiachain/kaia/common/prque"
 	"github.com/kaiachain/kaia/event"
@@ -819,8 +820,10 @@ func (pool *TxPool) validateTx(tx *types.Transaction) error {
 	}
 
 	// Check whether the init code size has been exceeded
-	if pool.rules.IsShanghai && tx.To() == nil && len(tx.Data()) > params.MaxInitCodeSize {
-		return fmt.Errorf("%w: code size %v, limit %v", ErrMaxInitCodeSizeExceeded, len(tx.Data()), params.MaxInitCodeSize)
+	if tx.To() == nil {
+		if err := vm.CheckMaxInitCodeSize(&pool.rules, uint64(len(tx.Data()))); err != nil {
+			return err
+		}
 	}
 
 	// Sanity check for gas limit

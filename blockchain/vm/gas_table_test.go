@@ -180,6 +180,9 @@ func TestCreateGas(t *testing.T) {
 			config := Config{}
 			if tt.eip3860 {
 				config.ExtraEips = []int{3860}
+				// The initcode size limit is read from the chain rules (CheckMaxInitCodeSize),
+				// so the block must be one where Shanghai is active.
+				vmctx.BlockNumber = big.NewInt(0)
 			}
 
 			vmenv := NewEVM(vmctx, TxContext{}, statedb, params.TestChainConfig, &config)

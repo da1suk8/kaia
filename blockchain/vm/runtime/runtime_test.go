@@ -36,6 +36,7 @@ import (
 	"github.com/kaiachain/kaia/blockchain/vm"
 	"github.com/kaiachain/kaia/common"
 	"github.com/kaiachain/kaia/consensus"
+	"github.com/kaiachain/kaia/kerrors"
 	"github.com/kaiachain/kaia/params"
 	"github.com/kaiachain/kaia/storage/database"
 )
@@ -782,5 +783,154 @@ func TestEIP8024(t *testing.T) {
 				t.Errorf("before the fork: ret %q err %q, want ret %q err %q", ret, errMsg, wantRet, wantErr)
 			}
 		})
+	}
+}
+
+// TestEIP7954 runs contract creation through the whole interpreter on both sides of the
+// Amsterdam fork block. EIP-7954 raises the code size limit from 24576 to 65536 bytes and
+// the initcode size limit from 49152 to 131072 bytes; no gas constant changes.
+func TestEIP7954(t *testing.T) {
+	const forkBlock = 50
+	config := params.TestKaiaConfig("permissionless")
+	config.AmsterdamCompatibleBlock = big.NewInt(forkBlock)
+
+	var (
+		words = func(n uint64) uint64 { return (n + 31) / 32 }
+		// memGas is the gas to expand an empty memory to n bytes.
+		memGas = func(n uint64) uint64 { return 3*words(n) + words(n)*words(n)/512 }
+		blocks = []struct {
+			name   string
+			number int64
+			after  bool
+		}{
+			{"before the fork", forkBlock - 1, false},
+			{"after the fork", forkBlock, true},
+		}
+	)
+
+	// Deployed code (EIP-170 limit). The initcode "PUSH3 n PUSH0 RETURN" returns n zero
+	// bytes, which become the code. The code deposit costs 200 gas per byte.
+	codeTests := []struct {
+		size     uint64
+		okBefore bool
+		okAfter  bool
+		wantGas  uint64 // 3 (PUSH3) + 2 (PUSH0) + memGas(size) + 200*size
+	}{
+		{24576, true, true, 4_918_661},
+		{24577, false, true, 4_918_867},
+		{65536, false, true, 13_121_541},
+		{65537, false, false, 0},
+	}
+	for _, tc := range codeTests {
+		for _, b := range blocks {
+			t.Run(fmt.Sprintf("code of %d bytes %s", tc.size, b.name), func(t *testing.T) {
+				const gasLimit = 20_000_000
+				cfg := &Config{ChainConfig: config, BlockNumber: big.NewInt(b.number), GasLimit: gasLimit}
+				initcode := common.FromHex(fmt.Sprintf("62%06x5ff3", tc.size))
+				_, addr, leftOverGas, err := Create(initcode, cfg)
+
+				stored := uint64(len(cfg.State.GetCode(addr)))
+				if ok := (b.after && tc.okAfter) || (!b.after && tc.okBefore); !ok {
+					// The identity matters: the receipt status is looked up by this error value.
+					if err != vm.ErrMaxCodeSizeExceeded {
+						t.Errorf("err %v, want the unwrapped ErrMaxCodeSizeExceeded", err)
+					}
+					if leftOverGas != 0 || stored != 0 {
+						t.Errorf("left over gas %d, stored code %d bytes, want 0 and 0", leftOverGas, stored)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error %v", err)
+				}
+				if stored != tc.size {
+					t.Errorf("stored code %d bytes, want %d", stored, tc.size)
+				}
+				if want := 3 + 2 + memGas(tc.size) + 200*tc.size; want != tc.wantGas {
+					t.Fatalf("test table gas %d does not match the formula %d", tc.wantGas, want)
+				}
+				if used := gasLimit - leftOverGas; used != tc.wantGas {
+					t.Errorf("gas used %d, want %d", used, tc.wantGas)
+				}
+			})
+		}
+	}
+
+	// Initcode handed to CREATE and CREATE2 (EIP-3860 limit). The initcode is n zero bytes
+	// of memory: it starts with STOP and deploys empty code. The instruction charges
+	// 2 gas per word of initcode, CREATE2 another 6 gas per word for hashing.
+	initcodeTests := []struct {
+		size        uint64
+		okBefore    bool
+		okAfter     bool
+		wantCreate  uint64 // 32017 + memGas(size) + 2*words(size)
+		wantCreate2 uint64 // 32019 + memGas(size) + 8*words(size)
+	}{
+		{49152, true, true, 44_305, 53_523},
+		{49153, false, true, 44_316, 53_540},
+		{131072, false, true, 85_265, 109_843},
+		{131073, false, false, 0, 0},
+	}
+	ops := []struct {
+		name string
+		// code returns the address of the created contract as a 32-byte word.
+		code    func(size uint64) string
+		wantGas func(i int) uint64
+		formula func(size uint64) uint64
+	}{
+		{
+			name: "CREATE",
+			// PUSH3 size, PUSH0 (offset), PUSH0 (value), CREATE, PUSH0, MSTORE, PUSH1 0x20, PUSH0, RETURN
+			code:    func(size uint64) string { return fmt.Sprintf("62%06x5f5ff0", size) + "5f52" + "60205ff3" },
+			wantGas: func(i int) uint64 { return initcodeTests[i].wantCreate },
+			formula: func(size uint64) uint64 { return 32017 + memGas(size) + 2*words(size) },
+		},
+		{
+			name: "CREATE2",
+			// PUSH0 (salt), PUSH3 size, PUSH0 (offset), PUSH0 (value), CREATE2, ...
+			code:    func(size uint64) string { return fmt.Sprintf("5f62%06x5f5ff5", size) + "5f52" + "60205ff3" },
+			wantGas: func(i int) uint64 { return initcodeTests[i].wantCreate2 },
+			formula: func(size uint64) uint64 { return 32019 + memGas(size) + 8*words(size) },
+		},
+	}
+	for i, tc := range initcodeTests {
+		for _, op := range ops {
+			for _, b := range blocks {
+				t.Run(fmt.Sprintf("%s with initcode of %d bytes %s", op.name, tc.size, b.name), func(t *testing.T) {
+					const gasLimit = 1_000_000
+					cfg := &Config{ChainConfig: config, BlockNumber: big.NewInt(b.number), GasLimit: gasLimit}
+					cfg.State, _ = state.New(common.Hash{}, state.NewDatabase(database.NewMemoryDBManager()), nil, nil)
+					address := common.BytesToAddress([]byte("contract"))
+					cfg.State.CreateSmartContractAccount(address, params.CodeFormatEVM, config.Rules(cfg.BlockNumber))
+					cfg.State.SetCode(address, common.FromHex(op.code(tc.size)))
+
+					ret, leftOverGas, err := Call(address, nil, cfg)
+					if ok := (b.after && tc.okAfter) || (!b.after && tc.okBefore); !ok {
+						// The instruction aborts exceptionally. Kaia reports every dynamic
+						// gas error of an instruction as out of gas.
+						if err != kerrors.ErrOutOfGas {
+							t.Errorf("err %v, want ErrOutOfGas", err)
+						}
+						if leftOverGas != 0 {
+							t.Errorf("left over gas %d, want 0", leftOverGas)
+						}
+						return
+					}
+					if err != nil {
+						t.Fatalf("unexpected error %v", err)
+					}
+					if len(ret) != 32 || common.BytesToAddress(ret) == (common.Address{}) {
+						t.Errorf("returned %x, want the address of the created contract", ret)
+					}
+					wantGas := op.wantGas(i)
+					if want := op.formula(tc.size); want != wantGas {
+						t.Fatalf("test table gas %d does not match the formula %d", wantGas, want)
+					}
+					if used := gasLimit - leftOverGas; used != wantGas {
+						t.Errorf("gas used %d, want %d", used, wantGas)
+					}
+				})
+			}
+		}
 	}
 }

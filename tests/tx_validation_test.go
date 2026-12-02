@@ -738,7 +738,7 @@ func exceedSizeLimitShanghai(bcdata *BCData, txType types.TxType, values txValue
 	txType = toBasicType(txType)
 	if txType == types.TxTypeSmartContractDeploy ||
 		txType == types.TxTypeChainDataAnchoring {
-		err = fmt.Errorf("%w: code size %v, limit %v", blockchain.ErrMaxInitCodeSizeExceeded, len(invalidData), params.MaxInitCodeSize)
+		err = fmt.Errorf("%w: code size %v limit %v", blockchain.ErrMaxInitCodeSizeExceeded, len(invalidData), params.MaxInitCodeSize)
 	}
 
 	if values[types.TxValueKeyData] != nil {
