@@ -261,6 +261,13 @@ var (
 	BlobTxMaxBlobs = 1
 )
 
+// System log events.
+var (
+	// EIP-7708 - topics[0] of the log that the protocol emits from SystemAddress for
+	// every transfer of the native token.
+	EthTransferLogEvent = common.HexToHash("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef") // keccak256('Transfer(address,address,uint256)')
+)
+
 // Parameters for execution time limit
 // These parameters will be re-assigned by init options
 var (

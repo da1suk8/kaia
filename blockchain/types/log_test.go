@@ -23,14 +23,20 @@
 package types
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"reflect"
 	"testing"
 
 	"github.com/davecgh/go-spew/spew"
 	"github.com/kaiachain/kaia/common"
 	"github.com/kaiachain/kaia/common/hexutil"
+	"github.com/kaiachain/kaia/crypto"
+	"github.com/kaiachain/kaia/params"
+	"github.com/kaiachain/kaia/rlp"
+	"github.com/stretchr/testify/require"
 )
 
 var unmarshalLogTests = map[string]struct {
@@ -135,4 +141,37 @@ func checkError(t *testing.T, testname string, got, want error) bool {
 		t.Errorf("test %q: got error %q, want %q", testname, got, want)
 	}
 	return false
+}
+
+// TestEthTransferLog pins every field of the EIP-7708 log against the EIP's table.
+func TestEthTransferLog(t *testing.T) {
+	var (
+		from = common.HexToAddress("0x1111111111111111111111111111111111111111")
+		to   = common.HexToAddress("0x2222222222222222222222222222222222222222")
+		max  = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1))
+	)
+	log := EthTransferLog(from, to, big.NewInt(0x0102), 42)
+
+	// address: SYSTEM_ADDRESS of EIP-4788
+	require.Equal(t, common.HexToAddress("0xfffffffffffffffffffffffffffffffffffffffe"), log.Address)
+	// topics[0]: keccak256('Transfer(address,address,uint256)'), the ERC-20 Transfer event
+	require.Len(t, log.Topics, 3)
+	require.Equal(t, crypto.Keccak256Hash([]byte("Transfer(address,address,uint256)")), log.Topics[0])
+	require.Equal(t, common.HexToHash("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"), log.Topics[0])
+	require.Equal(t, params.EthTransferLogEvent, log.Topics[0])
+	// topics[1], topics[2]: the addresses, zero prefixed to 32 bytes
+	require.Equal(t, common.HexToHash("0x0000000000000000000000001111111111111111111111111111111111111111"), log.Topics[1])
+	require.Equal(t, common.HexToHash("0x0000000000000000000000002222222222222222222222222222222222222222"), log.Topics[2])
+	// data: the amount as a big endian uint256
+	require.Equal(t, common.FromHex("0x0000000000000000000000000000000000000000000000000000000000000102"), log.Data)
+	require.Equal(t, bytes.Repeat([]byte{0xff}, 32), EthTransferLog(from, to, max, 0).Data)
+	// The block number is not a consensus field, but Kaia stores it with the log.
+	require.Equal(t, uint64(42), log.BlockNumber)
+
+	// "Identical to a LOG3": the consensus encoding is that of a log with three topics.
+	have, err := rlp.EncodeToBytes(log)
+	require.NoError(t, err)
+	want, err := rlp.EncodeToBytes(&Log{Address: log.Address, Topics: log.Topics, Data: log.Data})
+	require.NoError(t, err)
+	require.Equal(t, want, have)
 }

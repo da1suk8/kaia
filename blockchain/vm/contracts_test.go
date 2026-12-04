@@ -519,7 +519,7 @@ func TestEVM_CVE_2021_39137(t *testing.T) {
 	tracer := NewStructLogger(nil)
 	blockCtx := BlockContext{
 		CanTransfer: func(StateDB, common.Address, *big.Int) bool { return true },
-		Transfer:    func(StateDB, common.Address, common.Address, *big.Int) {},
+		Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 	}
 	stateDb, _ := state.New(common.Hash{}, state.NewDatabase(database.NewMemoryDBManager()), nil, nil)
 

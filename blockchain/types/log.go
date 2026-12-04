@@ -25,9 +25,11 @@ package types
 import (
 	"fmt"
 	"io"
+	"math/big"
 
 	"github.com/kaiachain/kaia/common"
 	"github.com/kaiachain/kaia/common/hexutil"
+	"github.com/kaiachain/kaia/params"
 	"github.com/kaiachain/kaia/rlp"
 )
 
@@ -140,4 +142,24 @@ func (l *LogForStorage) DecodeRLP(s *rlp.Stream) error {
 		}
 	}
 	return err
+}
+
+// EthTransferLog creates the log that EIP-7708 emits for a transfer of the native token.
+// It has the shape of an ERC-20 Transfer event and is emitted from params.SystemAddress.
+// Specification: https://eips.ethereum.org/EIPS/eip-7708
+//
+// Unlike go-ethereum, the block number is a parameter: a Kaia log carries its block
+// number from the place where it is created (see makeLog in blockchain/vm), because
+// StateDB does not know the current block number.
+func EthTransferLog(from, to common.Address, amount *big.Int, blockNumber uint64) *Log {
+	return &Log{
+		Address: params.SystemAddress,
+		Topics: []common.Hash{
+			params.EthTransferLogEvent,
+			common.BytesToHash(from.Bytes()),
+			common.BytesToHash(to.Bytes()),
+		},
+		Data:        common.BigToHash(amount).Bytes(),
+		BlockNumber: blockNumber,
+	}
 }

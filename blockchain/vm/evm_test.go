@@ -44,7 +44,7 @@ func runPrecompiledContractTestWithHFCondition(t *testing.T, config *params.Chai
 		// Make EVM environment
 		blockCtx := BlockContext{
 			CanTransfer: func(StateDB, common.Address, *big.Int) bool { return true },
-			Transfer:    func(StateDB, common.Address, common.Address, *big.Int) {},
+			Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 			BlockNumber: tc.block,
 		}
 		vmenv := NewEVM(blockCtx, TxContext{}, statedb, config, &Config{})
@@ -153,7 +153,7 @@ func callBlake2F(config *params.ChainConfig, rounds uint32) (usedGas, computatio
 
 	blockCtx := BlockContext{
 		CanTransfer: func(StateDB, common.Address, *big.Int) bool { return true },
-		Transfer:    func(StateDB, common.Address, common.Address, *big.Int) {},
+		Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 		BlockNumber: big.NewInt(0),
 	}
 	evm := NewEVM(blockCtx, TxContext{}, statedb, config, &Config{})

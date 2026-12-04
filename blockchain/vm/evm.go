@@ -55,8 +55,9 @@ const (
 type (
 	// CanTransferFunc is the signature of a transfer guard function
 	CanTransferFunc func(StateDB, common.Address, *big.Int) bool
-	// TransferFunc is the signature of a transfer function
-	TransferFunc func(StateDB, common.Address, common.Address, *big.Int)
+	// TransferFunc is the signature of a transfer function. The arguments are the state,
+	// the sender, the recipient, the amount, the block number and the rules of that block.
+	TransferFunc func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules)
 	// GetHashFunc returns the nth block hash in the blockchain
 	// and is used by the BLOCKHASH EVM op code.
 	GetHashFunc func(uint64) common.Hash
@@ -298,7 +299,7 @@ func (evm *EVM) Call(caller types.ContractRef, addr common.Address, input []byte
 		// If non-existing address is called with a value, an object of the address is created.
 		evm.StateDB.CreateEOA(addr, false, accountkey.NewAccountKeyLegacy())
 	}
-	evm.Context.Transfer(evm.StateDB, caller.Address(), to.Address(), value)
+	evm.Context.Transfer(evm.StateDB, caller.Address(), to.Address(), value, evm.Context.BlockNumber, &evm.chainRules)
 
 	if isProgramAccount(evm, caller.Address(), addr, evm.StateDB) {
 		// Initialise a new contract and set the code that is to be used by the EVM.
@@ -570,7 +571,7 @@ func (evm *EVM) create(caller types.ContractRef, codeAndHash *codeAndHash, gas u
 	evm.StateDB.CreateSmartContractAccountWithKey(address, humanReadable, accountkey.NewAccountKeyFail(), codeFormat, evm.chainRules)
 	evm.StateDB.SetNonce(address, 1)
 	if value.Sign() != 0 {
-		evm.Context.Transfer(evm.StateDB, caller.Address(), address, value)
+		evm.Context.Transfer(evm.StateDB, caller.Address(), address, value, evm.Context.BlockNumber, &evm.chainRules)
 	}
 	// Initialise a new contract and set the code that is to be used by the EVM.
 	// The contract is a scoped environment for this execution context only.

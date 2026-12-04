@@ -148,10 +148,15 @@ func CanTransfer(db vm.StateDB, addr common.Address, amount *big.Int) bool {
 	return db.GetBalance(addr).Cmp(amount) >= 0
 }
 
-// Transfer subtracts amount from sender and adds amount to recipient using the given Db
-func Transfer(db vm.StateDB, sender, recipient common.Address, amount *big.Int) {
+// Transfer subtracts amount from sender and adds amount to recipient using the given Db.
+// Since Amsterdam (EIP-7708) a non-zero transfer to a different account also emits a log.
+// blockNumber is only read when the log is emitted; it may be nil otherwise.
+func Transfer(db vm.StateDB, sender, recipient common.Address, amount, blockNumber *big.Int, rules *params.Rules) {
 	db.SubBalance(sender, amount)
 	db.AddBalance(recipient, amount)
+	if rules.IsAmsterdam && amount.Sign() != 0 && sender != recipient {
+		db.AddLog(types.EthTransferLog(sender, recipient, amount, blockNumber.Uint64()))
+	}
 }
 
 func DoEstimateGas(ctx context.Context, gasLimit, rpcGasCap uint64, txValue, gasPrice, balance *big.Int, test func(gas uint64) (bool, *ExecutionResult, error)) (hexutil.Uint64, error) {

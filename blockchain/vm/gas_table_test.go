@@ -119,7 +119,7 @@ func TestEIP2200(t *testing.T) {
 
 		vmctx := BlockContext{
 			CanTransfer: func(StateDB, common.Address, *big.Int) bool { return true },
-			Transfer:    func(StateDB, common.Address, common.Address, *big.Int) {},
+			Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 		}
 		var vmenv *EVM
 		if i <= 18 {
@@ -175,7 +175,7 @@ func TestCreateGas(t *testing.T) {
 
 			vmctx := BlockContext{
 				CanTransfer: func(StateDB, common.Address, *big.Int) bool { return true },
-				Transfer:    func(StateDB, common.Address, common.Address, *big.Int) {},
+				Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 			}
 			config := Config{}
 			if tt.eip3860 {

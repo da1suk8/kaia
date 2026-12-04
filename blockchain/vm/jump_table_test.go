@@ -18,6 +18,8 @@ package vm
 
 import (
 	"math/big"
+	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/kaiachain/kaia/blockchain/state"
@@ -46,7 +48,7 @@ func newTestEVM(t *testing.T, config *params.ChainConfig, vmConfig *Config) *EVM
 		BlockNumber: big.NewInt(1),
 		Time:        big.NewInt(0),
 		CanTransfer: func(StateDB, common.Address, *big.Int) bool { return true },
-		Transfer:    func(StateDB, common.Address, common.Address, *big.Int) {},
+		Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 	}
 	return NewEVM(blockCtx, TxContext{}, statedb, config, vmConfig)
 }
@@ -117,4 +119,21 @@ func TestEIP8024JumpTable(t *testing.T) {
 	require.Equal(t, uint64(237), AmsterdamInstructionSet[DUPN].computationCost)
 	require.Equal(t, uint64(199), AmsterdamInstructionSet[SWAPN].computationCost)
 	require.Equal(t, uint64(199), AmsterdamInstructionSet[EXCHANGE].computationCost)
+}
+
+// TestEIP7708JumpTable pins which SELFDESTRUCT runs once the Amsterdam fork is on. The
+// EIP-7708 log is emitted by opSelfdestruct6780 only: opSelfdestruct, which Cancun
+// replaced, is not in the Amsterdam table. SELFDESTRUCT has no computation cost.
+func TestEIP7708JumpTable(t *testing.T) {
+	name := func(f executionFunc) string {
+		return runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name()
+	}
+	want := name(opSelfdestruct6780)
+	require.NotEqual(t, want, name(opSelfdestruct))
+	require.Equal(t, want, name(AmsterdamInstructionSet[SELFDESTRUCT].execute))
+	require.Equal(t, want, name(PermissionlessInstructionSet[SELFDESTRUCT].execute))
+	require.Equal(t, uint64(params.SelfDestructComputationCost), AmsterdamInstructionSet[SELFDESTRUCT].computationCost)
+	require.Zero(t, AmsterdamInstructionSet[SELFDESTRUCT].computationCost)
+	// The opcodes that emit a log by themselves do have one.
+	require.Equal(t, uint64(500), AmsterdamInstructionSet[LOG3].computationCost)
 }

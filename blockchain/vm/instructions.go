@@ -857,13 +857,24 @@ func opSelfdestruct6780(pc *uint64, interpreter *EVMInterpreter, scope *ScopeCon
 	if interpreter.readOnly {
 		return nil, ErrWriteProtection
 	}
-	beneficiary := scope.Stack.pop()
-	balance := interpreter.evm.StateDB.GetBalance(scope.Contract.Address())
-	interpreter.evm.StateDB.SubBalance(scope.Contract.Address(), balance)
-	interpreter.evm.StateDB.AddBalance(beneficiary.Bytes20(), balance)
-	interpreter.evm.StateDB.SelfDestruct6780(scope.Contract.Address())
+	var (
+		this        = scope.Contract.Address()
+		top         = scope.Stack.pop()
+		beneficiary = common.Address(top.Bytes20())
+		balance     = interpreter.evm.StateDB.GetBalance(this)
+	)
+	interpreter.evm.StateDB.SubBalance(this, balance)
+	interpreter.evm.StateDB.AddBalance(beneficiary, balance)
+	interpreter.evm.StateDB.SelfDestruct6780(this)
+	// EIP-7708: emit a transfer log for the moved balance. With the contract itself as
+	// the beneficiary nothing moves, so there is no log. The balance that a contract
+	// created in the same transaction burns that way is not logged either: EIP-7708
+	// leaves the burn to EIP-8246, which removes it.
+	if interpreter.evm.chainRules.IsAmsterdam && balance.Sign() != 0 && this != beneficiary {
+		interpreter.evm.StateDB.AddLog(types.EthTransferLog(this, beneficiary, balance, interpreter.evm.Context.BlockNumber.Uint64()))
+	}
 	if tracer := interpreter.evm.Config.Tracer; tracer != nil {
-		tracer.CaptureEnter(SELFDESTRUCT, scope.Contract.Address(), beneficiary.Bytes20(), []byte{}, 0, balance)
+		tracer.CaptureEnter(SELFDESTRUCT, this, beneficiary, []byte{}, 0, balance)
 		tracer.CaptureExit([]byte{}, 0, nil)
 	}
 	return nil, errStopToken

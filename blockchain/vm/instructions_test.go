@@ -439,7 +439,7 @@ func opBenchmark(bench *testing.B, op func(pc *uint64, evm *EVMInterpreter, scop
 				return common.BytesToHash(crypto.Keccak256([]byte(big.NewInt(int64(num)).String())))
 			},
 			CanTransfer: canTransfer,
-			Transfer:    func(db StateDB, sender, recipient common.Address, amount *big.Int) {},
+			Transfer:    func(StateDB, common.Address, common.Address, *big.Int, *big.Int, *params.Rules) {},
 		}
 		txCtx = TxContext{
 			GasPrice: big.NewInt(1),
