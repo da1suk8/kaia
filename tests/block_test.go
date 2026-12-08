@@ -33,18 +33,15 @@ import (
 // TestExecutionSpecState runs the state_test fixtures from execution-spec-tests.
 type ExecutionSpecBlockTestSuite struct {
 	suite.Suite
-	restoreGlobals            func()
-	restorePrewarmedAddresses func()
+	restoreGlobals func()
 }
 
 func (suite *ExecutionSpecBlockTestSuite) SetupSuite() {
 	suite.restoreGlobals = overrideGlobalsForEth()
-	suite.restorePrewarmedAddresses = overridePrewarmedAddressesForEth()
 }
 
 func (suite *ExecutionSpecBlockTestSuite) TearDownSuite() {
 	// Reset global variables for test
-	suite.restorePrewarmedAddresses()
 	suite.restoreGlobals()
 }
 

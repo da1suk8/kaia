@@ -124,18 +124,11 @@ func (suite *ExecutionSpecStateTestSuite) TestExecutionSpecState() {
 	// TODO: Investigate skip or ignore these tests
 	// EIP-7702 is not fully supported
 	st.skipLoad(`^prague/eip7702_set_code_tx/test_set_code_from_account_with_non_delegating_code.json`)
-	// EIP-2537 BLS12-381 precompiles are not supported
-	st.skipLoad(`^prague/eip2537_bls_12_381_precompiles/`)
 	// post state root mismatch: account balance mismatch
-	st.skipLoad(`^frontier/precompiles/precompiles/precompiles.json`)
-	st.skipLoad(`^frontier/precompiles/precompile_absence/precompile_absence.json`)
-	st.skipLoad(`^frontier/precompiles/test_precompile_absence.json`)
-	st.skipLoad(`^frontier/precompiles/test_precompiles.json`)
 	st.skipLoad(`^frontier/opcodes/test_all_opcodes.json`)
 	st.skipLoad(`^frontier/identity_precompile/test_call_identity_precompile.json`)
 	st.skipLoad(`^frontier/create/test_create_one_byte.json`)
 	// post state root mismatch
-	st.skipLoad(`^static/state_tests/stSpecialTest/failed_tx_xcf416c53_Paris.json`)
 	st.skipLoad(`^static/state_tests/stRandom/randomStatetest26.json`)
 	st.skipLoad(`^static/state_tests/stRandom/randomStatetest36.json`)
 	st.skipLoad(`^static/state_tests/stRandom/randomStatetest100.json`)

@@ -46,7 +46,7 @@ import (
 //	blob schedule             ethOsakaBlobSchedule
 //	blobs per transaction     overrideGlobalsForEth
 //	precompile addresses      overrideGlobalsForEth
-//	pre-warmed addresses      overridePrewarmedAddressesForEth
+//	pre-warmed addresses      overrideGlobalsForEth
 //	account encoding          ethStateRoot, ethGenesisStateRoot
 //
 // A new difference of one of these kinds belongs here. A runner picks it up
@@ -204,10 +204,14 @@ func ethStateRootWithOption(statedb *state.StateDB, deleteEmptyObjects bool) (co
 	return newState.IntermediateRoot(deleteEmptyObjects), nil
 }
 
-// overrideGlobalsForEth replaces two package-level values that production code
-// reads, and returns the function that restores them.
+// overrideGlobalsForEth replaces three package-level values that production
+// code reads, and returns the function that restores them.
 //   - common.IsPrecompiledContractAddress accepts every address up to 0x3ff.
 //     The replacement accepts only the precompiles of the fork.
+//   - vm.ActivePrecompiles lists the addresses that are warm when a transaction
+//     starts. From Istanbul, Kaia adds 0x0a and 0x0b to the precompiles of the
+//     fork, for contracts deployed before Istanbul. The replacement leaves
+//     them out.
 //   - params.BlobTxMaxBlobs is the limit of blobs per transaction: 1 on Kaia,
 //     6 on Ethereum.
 //
@@ -220,28 +224,17 @@ func ethStateRootWithOption(statedb *state.StateDB, deleteEmptyObjects bool) (co
 // must not run in parallel with other tests.
 func overrideGlobalsForEth() (restore func()) {
 	originalIsPrecompiledContractAddress := common.IsPrecompiledContractAddress
+	originalActivePrecompiles := vm.ActivePrecompiles
 	originalBlobTxMaxBlobs := params.BlobTxMaxBlobs
 
 	common.IsPrecompiledContractAddress = isPrecompiledContractAddressForEthTest
+	vm.ActivePrecompiles = activePrecompilesForEthTest
 	params.BlobTxMaxBlobs = EthBlobTxMaxBlobs
 
 	return func() {
 		common.IsPrecompiledContractAddress = originalIsPrecompiledContractAddress
-		params.BlobTxMaxBlobs = originalBlobTxMaxBlobs
-	}
-}
-
-// overridePrewarmedAddressesForEth replaces vm.ActivePrecompiles, the addresses
-// that are warm when a transaction starts, and returns the function that
-// restores it. From Istanbul, Kaia adds 0x0a and 0x0b to the precompiles of the
-// fork, for contracts deployed before Istanbul. The replacement leaves them
-// out.
-// Only the block fixture suite calls it.
-func overridePrewarmedAddressesForEth() (restore func()) {
-	originalActivePrecompiles := vm.ActivePrecompiles
-	vm.ActivePrecompiles = activePrecompilesForEthTest
-	return func() {
 		vm.ActivePrecompiles = originalActivePrecompiles
+		params.BlobTxMaxBlobs = originalBlobTxMaxBlobs
 	}
 }
 
