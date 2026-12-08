@@ -158,28 +158,17 @@ var (
 )
 
 func (e *eestAdaptor) BeforeApplyMessage(evm *vm.EVM, msg *types.Transaction) {
-	// Change BaseFee/GasLimit to the one in the eth header
-	evm.Context.BaseFee = e.baseFee
-	evm.Context.GasLimit = e.gasLimit
-	if evm.ChainConfig().IsOsakaForkEnabled(evm.Context.BlockNumber) {
-		// If the parent header has excess blob gas, calculate the excess blob gas for the current block.
+	eth := ethRules{evm.ChainConfig().Rules(evm.Context.BlockNumber)}
+
+	// If the parent header has excess blob gas, calculate the excess blob gas for the current block.
+	if evm.ChainConfig().IsOsakaForkEnabled(evm.Context.BlockNumber) && e.parentHeader.ExcessBlobGas != nil {
 		bcfg := evm.ChainConfig().LatestBlobConfig(evm.Context.BlockNumber)
-		if e.parentHeader.ExcessBlobGas != nil {
-			e.excessBlobGas = bcfg.CalcExcessBlobGasForEEST(e.parentHeader.ExcessBlobGas, e.parentHeader.BlobGasUsed, e.parentHeader.BaseFee)
-		}
-		evm.Context.BlobBaseFee = bcfg.BlobBaseFeeEIP4844(e.excessBlobGas)
+		e.excessBlobGas = bcfg.CalcExcessBlobGasForEEST(e.parentHeader.ExcessBlobGas, e.parentHeader.BlobGasUsed, e.parentHeader.BaseFee)
 	}
+	// Change BaseFee/GasLimit to the one in the eth header
+	eth.patchEVM(evm, e.baseFee, e.gasLimit, &e.excessBlobGas)
 
-	if evm.ChainConfig().Rules(evm.Context.BlockNumber).IsCancun {
-		vm.ChangeGasCostForTest(&evm.Config.JumpTable)
-	}
-
-	// When istanbul is enabled, instrinsic gas is different from eth, so enable IsPrague to make them equal
-	r := evm.ChainConfig().Rules(evm.Context.BlockNumber)
-	if evm.ChainConfig().Rules(evm.Context.BlockNumber).IsIstanbul {
-		r.IsPrague = true
-	}
-	updatedIntrinsicGas, _ := types.IntrinsicGas(msg.Data(), msg.AccessList(), msg.AuthList(), msg.To() == nil, r)
+	updatedIntrinsicGas, _ := eth.intrinsicGas(msg.Data(), msg.AccessList(), msg.AuthList(), msg.To() == nil)
 	// Avoid replacing the whole transaction object because sender cacher may
 	// concurrently read transaction caches. Only override intrinsic gas.
 	if validatedGas := msg.ValidatedGas(); validatedGas != nil {
@@ -187,7 +176,7 @@ func (e *eestAdaptor) BeforeApplyMessage(evm *vm.EVM, msg *types.Transaction) {
 	}
 
 	// Gas prices are calculated in eth
-	evm.GasPrice, _ = calculateEthGasPrice(evm.ChainConfig().Rules(evm.Context.BlockNumber), msg.GasPrice(), e.baseFee, msg.GasFeeCap(), msg.GasTipCap())
+	evm.GasPrice, _ = eth.gasPrice(msg.GasPrice(), e.baseFee, msg.GasFeeCap(), msg.GasTipCap())
 }
 
 func (e *eestAdaptor) applyHeader(parent *types.Header, h btHeader) {
@@ -305,6 +294,7 @@ func (e *eestAdaptor) InitializeState(header *types.Header, state *state.StateDB
 }
 
 func (e *eestAdaptor) FinalizeState(header *types.Header, state *state.StateDB, txs []*types.Transaction, receipts []*types.Receipt) error {
+	eth := ethRules{e.config.Rules(header.Number)}
 	ethReward := common.Big0
 	for _, receipt := range receipts {
 		for _, tx := range txs {
@@ -312,8 +302,8 @@ func (e *eestAdaptor) FinalizeState(header *types.Header, state *state.StateDB, 
 				continue
 			}
 
-			ethGasPrice, _ := calculateEthGasPrice(e.config.Rules(header.Number), tx.GasPrice(), header.BaseFee, tx.GasFeeCap(), tx.GasTipCap())
-			ethReward = new(big.Int).Add(ethReward, calculateEthMiningReward(ethGasPrice, tx.GasFeeCap(), tx.GasTipCap(), header.BaseFee, receipt.GasUsed, e.config.Rules(header.Number)))
+			ethGasPrice, _ := eth.gasPrice(tx.GasPrice(), header.BaseFee, tx.GasFeeCap(), tx.GasTipCap())
+			ethReward = new(big.Int).Add(ethReward, eth.minerFee(ethGasPrice, tx.GasFeeCap(), tx.GasTipCap(), header.BaseFee, receipt.GasUsed))
 		}
 	}
 
@@ -399,7 +389,7 @@ func (t *BlockTest) Run() error {
 	if err != nil {
 		return err
 	}
-	simulatedRoot, err := useEthGenesisState(st)
+	simulatedRoot, err := ethGenesisStateRoot(st)
 	if err != nil {
 		return err
 	}

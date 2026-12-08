@@ -71,20 +71,15 @@ func TestKaiaSpecState(t *testing.T) {
 
 type ExecutionSpecStateTestSuite struct {
 	suite.Suite
-	originalIsPrecompiledContractAddress func(common.Address, interface{}) bool
-	originalBlobTxMaxBlobs               int
+	restoreGlobals func()
 }
 
 func (suite *ExecutionSpecStateTestSuite) SetupSuite() {
-	suite.originalIsPrecompiledContractAddress = common.IsPrecompiledContractAddress
-	common.IsPrecompiledContractAddress = isPrecompiledContractAddressForEthTest
-	suite.originalBlobTxMaxBlobs = params.BlobTxMaxBlobs
-	params.BlobTxMaxBlobs = EthBlobTxMaxBlobs
+	suite.restoreGlobals = overrideGlobalsForEth()
 }
 
 func (suite *ExecutionSpecStateTestSuite) TearDownSuite() {
-	common.IsPrecompiledContractAddress = suite.originalIsPrecompiledContractAddress
-	params.BlobTxMaxBlobs = suite.originalBlobTxMaxBlobs
+	suite.restoreGlobals()
 }
 
 func (suite *ExecutionSpecStateTestSuite) TestExecutionSpecState() {

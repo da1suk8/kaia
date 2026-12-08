@@ -25,7 +25,6 @@ package tests
 import (
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -45,10 +44,6 @@ import (
 	"github.com/kaiachain/kaia/params"
 	"github.com/kaiachain/kaia/rlp"
 	"github.com/kaiachain/kaia/storage/database"
-)
-
-const (
-	EthBlobTxMaxBlobs = 6
 )
 
 // StateTest checks transaction processing without block context.
@@ -261,13 +256,7 @@ func (t *StateTest) RunNoVerify(subtest StateSubtest, vmconfig vm.Config, isTest
 			},
 		}
 		if config.IsOsakaForkEnabled(big.NewInt(int64(t.json.Env.Number))) {
-			config.BlobScheduleConfig = &params.BlobScheduleConfig{
-				Osaka: &params.BlobConfig{
-					Target:         6,
-					Max:            9,
-					UpdateFraction: 5007716,
-				},
-			}
+			config.BlobScheduleConfig = ethOsakaBlobSchedule()
 		}
 	}
 
@@ -276,6 +265,7 @@ func (t *StateTest) RunNoVerify(subtest StateSubtest, vmconfig vm.Config, isTest
 	block := t.genesis(config).ToBlock(common.Hash{}, nil)
 	memDBManager := database.NewMemoryDBManager()
 	rules := config.Rules(block.Number())
+	eth := ethRules{rules}
 	st = MakePreState(memDBManager, t.json.Pre, isTestExecutionSpecState, rules)
 
 	post := t.json.Post[subtest.Fork][subtest.Index]
@@ -302,25 +292,17 @@ func (t *StateTest) RunNoVerify(subtest StateSubtest, vmconfig vm.Config, isTest
 
 	txContext := blockchain.NewEVMTxContext(msg, block.Header(), config)
 	if isTestExecutionSpecState {
-		txContext.GasPrice, err = useEthGasPrice(rules, &t.json)
+		txContext.GasPrice, err = useEthGasPrice(eth, &t.json)
 		if err != nil {
 			return st, common.Hash{}, err
 		}
 	}
 	blockContext := blockchain.NewEVMBlockContext(block.Header(), nil, &t.json.Env.Coinbase)
 	blockContext.GetHash = vmTestBlockHash
-	if isTestExecutionSpecState {
-		blockContext.BaseFee = t.json.Env.BaseFee
-		blockContext.GasLimit = t.json.Env.GasLimit
-		// For eest, we use blobBaseFee for EIP4844.
-		if config.IsOsakaForkEnabled(block.Header().Number) {
-			blockContext.BlobBaseFee = config.LatestBlobConfig(block.Header().Number).BlobBaseFeeEIP4844(*block.Header().ExcessBlobGas)
-		}
-	}
 	evm := vm.NewEVM(blockContext, txContext, st, config, &vmconfig)
 
 	if isTestExecutionSpecState {
-		useEthOpCodeGas(rules, evm)
+		eth.patchEVM(evm, t.json.Env.BaseFee, t.json.Env.GasLimit, block.Header().ExcessBlobGas)
 	}
 
 	snapshot := st.Snapshot()
@@ -330,7 +312,8 @@ func (t *StateTest) RunNoVerify(subtest StateSubtest, vmconfig vm.Config, isTest
 	}
 
 	if err == nil && isTestExecutionSpecState {
-		useEthMiningReward(st, evm.Context.Coinbase, &t.json.Tx, t.json.Env.BaseFee, result.UsedGas, txContext.GasPrice, rules)
+		fee := eth.minerFee(txContext.GasPrice, t.json.Tx.MaxFeePerGas, t.json.Tx.MaxPriorityFeePerGas, t.json.Env.BaseFee, result.UsedGas)
+		st.AddBalance(evm.Context.Coinbase, fee)
 	}
 
 	root, _ = st.Commit(true)
@@ -344,7 +327,7 @@ func (t *StateTest) RunNoVerify(subtest StateSubtest, vmconfig vm.Config, isTest
 	root = st.IntermediateRoot(true)
 
 	if err == nil && isTestExecutionSpecState {
-		root, err = useEthState(st)
+		root, err = ethStateRoot(st)
 		if err != nil {
 			return st, common.Hash{}, err
 		}
@@ -471,7 +454,7 @@ func (tx *stTransaction) toMessage(ps stPostState, r params.Rules, isTestExecuti
 
 	var intrinsicGas uint64
 	if isTestExecutionSpecState {
-		intrinsicGas, err = useEthIntrinsicGas(data, accessList, authorizationList, to == nil, r)
+		intrinsicGas, err = ethRules{r}.intrinsicGas(data, accessList, authorizationList, to == nil)
 	} else {
 		intrinsicGas, err = types.IntrinsicGas(data, nil, nil, to == nil, r)
 	}
@@ -491,7 +474,9 @@ func rlpHash(x interface{}) (h common.Hash) {
 	return h
 }
 
-func useEthGasPrice(r params.Rules, json *stJSON) (*big.Int, error) {
+// useEthGasPrice fills in the fee fields that the fixture leaves out and
+// returns the gas price Ethereum charges.
+func useEthGasPrice(eth ethRules, json *stJSON) (*big.Int, error) {
 	if json.Tx.MaxFeePerGas == nil {
 		json.Tx.MaxFeePerGas = json.Tx.GasPrice
 	}
@@ -501,97 +486,5 @@ func useEthGasPrice(r params.Rules, json *stJSON) (*big.Int, error) {
 	if json.Tx.MaxPriorityFeePerGas == nil {
 		json.Tx.MaxPriorityFeePerGas = json.Tx.MaxFeePerGas
 	}
-	return calculateEthGasPrice(r, json.Tx.GasPrice, json.Env.BaseFee, json.Tx.MaxFeePerGas, json.Tx.MaxPriorityFeePerGas)
-}
-
-func calculateEthGasPrice(r params.Rules, envGasPrice, envBaseFee, envMaxFeePerGas, envMaxPriorityFeePerGas *big.Int) (*big.Int, error) {
-	// https://github.com/ethereum/go-ethereum/blob/v1.14.11/tests/state_test_util.go#L241-L249
-	var baseFee *big.Int
-	if r.IsLondon {
-		baseFee = envBaseFee
-		if baseFee == nil {
-			// Retesteth uses `0x10` for genesis baseFee. Therefore, it defaults to
-			// parent - 2 : 0xa as the basefee for 'this' context.
-			baseFee = big.NewInt(0x0a)
-		}
-	}
-
-	// https://github.com/ethereum/go-ethereum/blob/v1.14.11/tests/state_test_util.go#L402-L416
-	gasPrice := envGasPrice
-	if baseFee != nil {
-		gasPrice = math.BigMin(new(big.Int).Add(envMaxPriorityFeePerGas, baseFee), envMaxFeePerGas)
-	}
-
-	if gasPrice == nil {
-		return nil, errors.New("no gas price provided")
-	}
-
-	return gasPrice, nil
-}
-
-func useEthOpCodeGas(r params.Rules, evm *vm.EVM) {
-	if r.IsCancun {
-		vm.ChangeGasCostForTest(&evm.Config.JumpTable)
-	}
-}
-
-func useEthIntrinsicGas(data []byte, accessList types.AccessList, authorizationList []types.SetCodeAuthorization, contractCreation bool, r params.Rules) (uint64, error) {
-	if r.IsIstanbul {
-		r.IsPrague = true
-	}
-	return types.IntrinsicGas(data, accessList, authorizationList, contractCreation, r)
-}
-
-func useEthMiningReward(statedb *state.StateDB, coinbase common.Address, tx *stTransaction, envBaseFee *big.Int, usedGas uint64, gasPrice *big.Int, rules params.Rules) {
-	fee := calculateEthMiningReward(gasPrice, tx.MaxFeePerGas, tx.MaxPriorityFeePerGas, envBaseFee, usedGas, rules)
-	statedb.AddBalance(coinbase, fee)
-}
-
-func calculateEthMiningReward(gasPrice, maxFeePerGas, maxPriorityFeePerGas, envBaseFee *big.Int, usedGas uint64, rules params.Rules) *big.Int {
-	effectiveTip := new(big.Int).Set(gasPrice)
-
-	// https://github.com/ethereum/go-ethereum/blob/v1.14.11/tests/state_test_util.go#L241-L249
-	// https://github.com/ethereum/go-ethereum/blob/v1.14.11/core/state_transition.go#L462-L465
-	if rules.IsLondon {
-		baseFee := new(big.Int).Set(envBaseFee)
-		if baseFee == nil {
-			// Retesteth uses `0x10` for genesis baseFee. Therefore, it defaults to
-			// parent - 2 : 0xa as the basefee for 'this' context.
-			baseFee = big.NewInt(0x0a)
-		}
-		effectiveTip = math.BigMin(maxPriorityFeePerGas, new(big.Int).Sub(maxFeePerGas, baseFee))
-	}
-
-	fee := new(big.Int).SetUint64(usedGas)
-	return fee.Mul(fee, effectiveTip)
-}
-
-func useEthGenesisState(statedb *state.StateDB) (common.Hash, error) {
-	return useEthStateRootWithOption(statedb, false)
-}
-
-func useEthState(statedb *state.StateDB) (common.Hash, error) {
-	return useEthStateRootWithOption(statedb, true)
-}
-
-func useEthStateRootWithOption(statedb *state.StateDB, deleteEmptyObjects bool) (common.Hash, error) {
-	memDb := database.NewMemoryDBManager()
-	db := state.NewDatabase(memDb)
-	newState, _ := state.New(common.Hash{}, db, nil, nil)
-
-	for addr, acc := range statedb.RawDump().Accounts {
-		b, ok := new(big.Int).SetString(acc.Balance, 10)
-		if !ok {
-			return common.Hash{}, errors.New("balance is not decimal")
-		}
-		newState.SetLegacyAccountForTest(
-			common.HexToAddress(addr),
-			acc.Nonce,
-			b,
-			common.HexToHash(acc.Root),
-			common.HexToHash(acc.CodeHash).Bytes(),
-		)
-	}
-
-	return newState.IntermediateRoot(deleteEmptyObjects), nil
+	return eth.gasPrice(json.Tx.GasPrice, json.Env.BaseFee, json.Tx.MaxFeePerGas, json.Tx.MaxPriorityFeePerGas)
 }

@@ -25,35 +25,27 @@ package tests
 import (
 	"testing"
 
-	"github.com/kaiachain/kaia/blockchain/vm"
 	"github.com/kaiachain/kaia/common"
 	"github.com/kaiachain/kaia/log"
-	"github.com/kaiachain/kaia/params"
 	"github.com/stretchr/testify/suite"
 )
 
 // TestExecutionSpecState runs the state_test fixtures from execution-spec-tests.
 type ExecutionSpecBlockTestSuite struct {
 	suite.Suite
-	originalIsPrecompiledContractAddress func(common.Address, interface{}) bool
-	originalBlobTxMaxBlobs               int
-	originalActivePrecompiles            func(params.Rules) []common.Address
+	restoreGlobals            func()
+	restorePrewarmedAddresses func()
 }
 
 func (suite *ExecutionSpecBlockTestSuite) SetupSuite() {
-	suite.originalIsPrecompiledContractAddress = common.IsPrecompiledContractAddress
-	common.IsPrecompiledContractAddress = isPrecompiledContractAddressForEthTest
-	suite.originalBlobTxMaxBlobs = params.BlobTxMaxBlobs
-	params.BlobTxMaxBlobs = EthBlobTxMaxBlobs
-	suite.originalActivePrecompiles = vm.ActivePrecompiles
-	vm.ActivePrecompiles = activePrecompilesForEthTest
+	suite.restoreGlobals = overrideGlobalsForEth()
+	suite.restorePrewarmedAddresses = overridePrewarmedAddressesForEth()
 }
 
 func (suite *ExecutionSpecBlockTestSuite) TearDownSuite() {
 	// Reset global variables for test
-	common.IsPrecompiledContractAddress = suite.originalIsPrecompiledContractAddress
-	params.BlobTxMaxBlobs = suite.originalBlobTxMaxBlobs
-	vm.ActivePrecompiles = suite.originalActivePrecompiles
+	suite.restorePrewarmedAddresses()
+	suite.restoreGlobals()
 }
 
 func (suite *ExecutionSpecBlockTestSuite) TestExecutionSpecBlock() {
