@@ -45,7 +45,6 @@ func TestKaiaSpecState(t *testing.T) {
 	st.skipShortMode(`^stQuadraticComplexityTest/`)
 	// Broken tests:
 	st.skipLoad(`^stTransactionTest/OverflowGasRequire.json`) // gasLimit > 256 bits
-	st.skipLoad(`^stTransactionTest/zeroSigTransa[^/]*.json`) // EIP-86 is not supported yet
 	// Expected failures:
 	st.fails(`^stRevertTest/RevertPrecompiledTouch.json/Byzantium`, "bug in test")
 	st.skipLoad(`^stZeroKnowledge2/ecmul_0-3_5616_28000_96.json`)
@@ -90,45 +89,63 @@ func (suite *ExecutionSpecStateTestSuite) TestExecutionSpecState() {
 	}
 	st := new(testMatcher)
 
-	// TODO-Kaia: should remove these skip
-	// executing precompiled contracts with value transferring is not permitted
-	st.skipLoad(`^frontier/opcodes/all_opcodes/all_opcodes.json`)
-	// "to" is address_0x0000000000000000000000000000000000000005: insertion error because precompiled contract address validation in TxInternalData#Validate
-	// https://github.com/kaiachain/kaia/blob/d44ae2f4269a84bd379b4e992d8e3be46b7e5ad3/blockchain/types/tx_internal_data_legacy.go#L365
-	st.skipLoad(`^prague/eip7702_set_code_tx/set_code_txs_2/call_to_precompile_in_pointer_context.json/tests/prague/eip7702_set_code_tx/test_set_code_txs_2.py::test_call_to_precompile_in_pointer_context\[fork_Osaka-precompile_0x0000000000000000000000000000000000000005-`)
+	// The fixtures below fail on Kaia. Each group names the difference that makes them fail.
 
-	// tests to skip
-	// unsupported EIPs
-	st.skipLoad(`^cancun/eip4788_beacon_root/`)
 	// type 3 tx (EIP-4844) is not supported before Osaka
 	st.skipLoad(`^cancun/eip4844_blobs/.*\[fork_(Cancun|Prague)`)
 	st.skipLoad(`^static/state_tests/Cancun/stEIP4844_blobtransactions/.*\[fork_(Cancun|Prague)`)
 	st.skipLoad(`^istanbul/eip1344_chainid/.*\[fork_(Cancun|Prague).*typed_transaction_3`)
 	st.skipLoad(`^prague/eip7623_increase_calldata_cost/.*\[fork_(Cancun|Prague).*type_3`)
-	st.skipLoad(`^prague/eip7623_increase_calldata_cost/test_transaction_validity_type_3.json/tests/prague/eip7623_increase_calldata_cost/test_transaction_validity.py::test_transaction_validity_type_3\[fork_(Cancun|Prague)`)
+
 	// EIP-3607 is not implemented because Kaia can't reject the TxFromSenderEOA since Kaia have a contract code at the zero address and people usually use from == 0x0 to call the view function
-	st.skipLoad(`^prague/eip7702_set_code_tx/set_code_txs/set_code_from_account_with_non_delegating_code.json/tests/prague/eip7702_set_code_tx/test_set_code_txs.py::test_set_code_from_account_with_non_delegating_code`)
+	st.skipLoad(`^prague/eip7702_set_code_tx/test_set_code_from_account_with_non_delegating_code.json`)
 	st.skipLoad(`^static/state_tests/stEIP3607/transactionCollidingWithNonEmptyAccount_calls.json`)
 	st.skipLoad(`^static/state_tests/stEIP3607/transactionCollidingWithNonEmptyAccount_send_Paris.json`)
 	st.skipLoad(`^static/state_tests/stEIP3607/transactionCollidingWithNonEmptyAccount_callsItself.json`)
 	st.skipLoad(`^static/state_tests/stEIP3607/transactionCollidingWithNonEmptyAccount_init_Paris.json`)
 
-	// TODO: Skip EIP tests that are not yet supported; expect to remove them
+	// The transaction gas limit cap (EIP-7825) is not enforced.
 	st.skipLoad(`osaka/eip7825_transaction_gas_limit_cap`)
-	// post state root mismatch: the address is reserved for pre-compiled contracts
-	st.skipLoad(`^osaka/eip7883_modexp_gas_increase/test_modexp_used_in_transaction_entry_points.json`)
 
-	// TODO: Investigate after all Osaka EIPs are applied
-	st.skipLoad(`^frontier/identity_precompile/identity/call_identity_precompile.json/tests/frontier/identity_precompile/test_identity.py::test_call_identity_precompile\[fork_Osaka-state_test-identity_1_nonzerovalue-call_type_CALL\]`)
+	// Executing precompiled contracts with value transferring is not permitted.
+	// See https://github.com/kaiachain/kaia/blob/a7cb0f8aef2ce813e7ceda38e38353d63437489d/blockchain/vm/evm.go#L281-L284.
+	st.skipLoad(`^frontier/opcodes/test_all_opcodes.json`)
+	st.skipLoad(`^frontier/identity_precompile/test_call_identity_precompile.json/.*-identity_1_nonzerovalue-call_type_CALL\]`)
+	st.skipLoad(`^osaka/eip7883_modexp_gas_increase/test_modexp_used_in_transaction_entry_points.json/.*-extra_value\]`)
+	st.skipLoad(`^osaka/eip7951_p256verify_precompiles/test_precompile_will_return_success_with_tx_value.json`)
+	st.skipLoad(`^static/state_tests/stArgsZeroOneBalance/callNonConst.json/.*-v1\]`)
+	st.skipLoad(`^static/state_tests/stPreCompiledContracts/precompsEIP2929Cancun.json/.*-new(-\d+)?\]`)
+	st.skipLoad(`^static/state_tests/stPreCompiledContracts/precompsEIP2929Cancun.json/.*-yes-(12|13|26|27|28|41|42)\]`)
+	st.skipLoad(`^static/state_tests/stPreCompiledContracts/precompsEIP2929Cancun.json/.*\[fork_(Prague|Osaka)-.*-all_then_yes_from_prague(-\d+)?\]`)
+	st.skipLoad(`^static/state_tests/stPreCompiledContracts2/CallSha256_1_nonzeroValue.json`)
+	st.skipLoad(`^static/state_tests/stPreCompiledContracts2/CallEcrecover0_NoGas.json`)
+	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest642.json`)
+	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest644.json`)
+	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest645.json/.*-v0\]`)
+	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest650.json/.*\[fork_(Cancun|Prague)-`)
+	st.skipLoad(`^static/state_tests/stStaticCall/static_CallSha256_1_nonzeroValue.json`)
+	st.skipLoad(`^static/state_tests/stStaticCall/static_CallIdentity_1_nonzeroValue.json`)
+
+	// Kaia's Cancun fork allow creating SCA with 0xEF code, but Ethereum's Cancun fork does not.
+	// See https://github.com/kaiachain/kaia/blob/e89d0fece3d9ca7428e8ba541afa6394074e8f85/blockchain/vm/evm.go#L588-L591.
+	st.skipLoad(`^frontier/create/test_create_one_byte.json/.*\[fork_Cancun-`)
+	st.skipLoad(`^static/state_tests/stCreateTest/CreateTransactionRefundEF.json/.*\[fork_Cancun-`)
+	st.skipLoad(`^static/state_tests/stCreateTest/CREATE2_RefundEF.json/.*\[fork_Cancun-`)
+	st.skipLoad(`^static/state_tests/stCreateTest/CreateAddressWarmAfterFail.json/.*\[fork_Cancun-.*-0xef-v[01]\]`)
+	st.skipLoad(`^static/state_tests/stCreate2/CREATE2_FirstByte_loop.json/.*\[fork_Cancun-.*-invalidByte\]`)
+
+	// panic: can't encode object at ...: rlp: cannot encode negative big.Int
+	// The failure happens in only Cancun fork.
+	st.skipLoad(`^static/state_tests/stEIP1559/lowFeeCap.json/.*\[fork_Cancun-`)
+	st.skipLoad(`^static/state_tests/stEIP1559/lowGasPriceOldTypes.json/.*\[fork_Cancun-`)
+
+	// expected error but got no error
+	st.skipLoad(`^static/state_tests/stEIP1559/tipTooHigh.json/.*\[fork_Cancun-`)
+	st.skipLoad(`^static/state_tests/stEIP1559/transactionIntinsicBug_Paris.json/.*\[fork_(Cancun|Prague)-`)
+	st.skipLoad(`^static/state_tests/stEIP1559/lowGasLimit.json/.*-g0\]`)
 
 	// TODO: Investigate skip or ignore these tests
-	// EIP-7702 is not fully supported
-	st.skipLoad(`^prague/eip7702_set_code_tx/test_set_code_from_account_with_non_delegating_code.json`)
-	// post state root mismatch: account balance mismatch
-	st.skipLoad(`^frontier/opcodes/test_all_opcodes.json`)
-	st.skipLoad(`^frontier/identity_precompile/test_call_identity_precompile.json`)
-	st.skipLoad(`^frontier/create/test_create_one_byte.json`)
-	// post state root mismatch
+	// post state root mismatch or post state logs hash mismatch. The cause is not identified.
 	st.skipLoad(`^static/state_tests/stRandom/randomStatetest26.json`)
 	st.skipLoad(`^static/state_tests/stRandom/randomStatetest36.json`)
 	st.skipLoad(`^static/state_tests/stRandom/randomStatetest100.json`)
@@ -146,39 +163,9 @@ func (suite *ExecutionSpecStateTestSuite) TestExecutionSpecState() {
 	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest581.json`)
 	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest627.json`)
 	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest632.json`)
-	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest642.json`)
-	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest644.json`)
-	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest645.json`)
-	st.skipLoad(`^static/state_tests/stRandom2/randomStatetest650.json`)
-	// post state root mismatch
-	st.skipLoad(`^osaka/eip7951_p256verify_precompiles/test_precompile_will_return_success_with_tx_value.json`)
-	st.skipLoad(`^static/state_tests/stTransactionTest/Opcodes_TransactionInit.json`)
 	st.skipLoad(`^static/state_tests/stExample/mergeTest.json`)
-	st.skipLoad(`^static/state_tests/stEIP1559/lowFeeCap.json`)
-	st.skipLoad(`^static/state_tests/stPreCompiledContracts2/modexpRandomInput.json/tests/`)
-	// post state root mismatch: tests transfer values to precompiled contracts
-	st.skipLoad(`^static/state_tests/stPreCompiledContracts2/CallSha256_1_nonzeroValue.json`)
-	st.skipLoad(`^static/state_tests/stPreCompiledContracts2/CallEcrecover0_NoGas.json`)
-	st.skipLoad(`^static/state_tests/stStaticCall/static_CallSha256_1_nonzeroValue.json`)
-	st.skipLoad(`^static/state_tests/stStaticCall/static_CallIdentity_1_nonzeroValue.json`)
-	// post state validation failed: account balance/nonce/code mismatch
-	st.skipLoad(`^static/state_tests/stCreateTest/CreateTransactionRefundEF.json`)
-	st.skipLoad(`^static/state_tests/stCreateTest/CREATE_HighNonce.json`)
-	st.skipLoad(`^static/state_tests/stCreateTest/CREATE2_RefundEF.json`)
-	st.skipLoad(`^static/state_tests/stCreateTest/CreateAddressWarmAfterFail.json`)
-	st.skipLoad(`^static/state_tests/stCreate2/CREATE2_HighNonce.json`)
-	st.skipLoad(`^static/state_tests/stCreate2/CREATE2_FirstByte_loop.json`)
-	st.skipLoad(`^static/state_tests/stCreate2/CREATE2_HighNonceDelegatecall.json`)
-	// post state validation failed
-	st.skipLoad(`^static/state_tests/VMTests/vmTests/blockInfo.json`)
-	st.skipLoad(`^static/state_tests/stArgsZeroOneBalance/callNonConst.json`)
-	st.skipLoad(`^static/state_tests/stPreCompiledContracts/precompsEIP2929Cancun.json`)
-	// expected error but got no error
-	st.skipLoad(`^static/state_tests/stEIP1559/tipTooHigh.json`)
-	st.skipLoad(`^static/state_tests/stEIP1559/transactionIntinsicBug_Paris.json`)
-	st.skipLoad(`^static/state_tests/stEIP1559/lowGasLimit.json`)
-	// panic: can't encode object at ...: rlp: cannot encode negative big.Int
-	st.skipLoad(`^static/state_tests/stEIP1559/lowGasPriceOldTypes.json`)
+	st.skipLoad(`^static/state_tests/stTransactionTest/Opcodes_TransactionInit.json/.*\[fork_Cancun-.*-side_effects_return_ef\]`)
+	st.skipLoad(`^static/state_tests/VMTests/vmTests/blockInfo.json/.*-difficulty\]`)
 
 	st.walk(t, executionSpecStateTestDir, func(t *testing.T, name string, test *StateTest) {
 		execStateTest(t, st, test, name, []string{
