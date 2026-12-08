@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kaiachain/kaia/params"
@@ -95,10 +96,20 @@ func findLine(data []byte, offset int64) (line int) {
 type testMatcher struct {
 	configpat    []testConfig
 	failpat      []testFailure
-	skiploadpat  []*regexp.Regexp
+	skiploadpat  []*skipLoadPattern
 	skipshortpat []*regexp.Regexp
 	whitelistpat *regexp.Regexp
 	serialFiles  bool
+
+	// filesFound and filesChecked tell whether a walk matched the skipLoad
+	// patterns against every test. See checkSkipLoadUsed.
+	filesFound   atomic.Int64
+	filesChecked atomic.Int64
+}
+
+type skipLoadPattern struct {
+	p    *regexp.Regexp
+	used atomic.Bool
 }
 
 type testConfig struct {
@@ -118,7 +129,7 @@ func (tm *testMatcher) skipShortMode(pattern string) {
 
 // skipLoad skips JSON loading of tests matching the pattern.
 func (tm *testMatcher) skipLoad(pattern string) {
-	tm.skiploadpat = append(tm.skiploadpat, regexp.MustCompile(pattern))
+	tm.skiploadpat = append(tm.skiploadpat, &skipLoadPattern{p: regexp.MustCompile(pattern)})
 }
 
 // fails adds an expected failure for tests matching the pattern.
@@ -147,12 +158,35 @@ func (tm *testMatcher) findSkip(name string) (reason string, skipload bool) {
 			}
 		}
 	}
-	for _, re := range tm.skiploadpat {
-		if re.MatchString(name) {
-			return "skipped by skipLoad", true
+	// Every pattern is tried, not only the first that matches, so that each
+	// pattern that matches is marked as used.
+	for _, sp := range tm.skiploadpat {
+		if sp.p.MatchString(name) {
+			sp.used.Store(true)
+			skipload = true
 		}
 	}
+	if skipload {
+		return "skipped by skipLoad", true
+	}
 	return "", false
+}
+
+// checkSkipLoadUsed fails the test for every skipLoad pattern that matched no
+// directory, file or test name. Such a pattern skips nothing: its test was
+// renamed or removed, or lies in a directory that another pattern skips.
+//
+// It reports only when the walk matched the patterns against every test. This
+// is not the case when -run or the whitelist selects some of the files.
+func (tm *testMatcher) checkSkipLoadUsed(t *testing.T) {
+	if tm.filesChecked.Load() != tm.filesFound.Load() {
+		return
+	}
+	for _, sp := range tm.skiploadpat {
+		if !sp.used.Load() {
+			t.Errorf("skipLoad pattern matches no test: %s", sp.p)
+		}
+	}
 }
 
 // findConfig returns the chain config matching defined patterns.
@@ -198,6 +232,8 @@ func (tm *testMatcher) walk(t *testing.T, dir string, runTest interface{}) {
 		fmt.Fprintf(os.Stderr, "can't find test files in %s, did you clone the tests submodule?\n", dir)
 		t.Skip("missing test files")
 	}
+	// The cleanup runs after the subtests, including the parallel ones.
+	t.Cleanup(func() { tm.checkSkipLoadUsed(t) })
 	err = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		name := filepath.ToSlash(strings.TrimPrefix(path, dir+string(filepath.Separator)))
 		if info.IsDir() {
@@ -207,6 +243,7 @@ func (tm *testMatcher) walk(t *testing.T, dir string, runTest interface{}) {
 			return nil
 		}
 		if filepath.Ext(path) == ".json" {
+			tm.filesFound.Add(1)
 			t.Run(name, func(t *testing.T) { tm.runTestFile(t, path, name, runTest) })
 		}
 		return nil
@@ -218,6 +255,7 @@ func (tm *testMatcher) walk(t *testing.T, dir string, runTest interface{}) {
 
 func (tm *testMatcher) runTestFile(t *testing.T, path, name string, runTest interface{}) {
 	if r, _ := tm.findSkip(name); r != "" {
+		tm.filesChecked.Add(1)
 		t.Skip(r)
 	}
 	if tm.whitelistpat != nil {
@@ -235,16 +273,29 @@ func (tm *testMatcher) runTestFile(t *testing.T, path, name string, runTest inte
 		t.Fatal(err)
 	}
 
-	// Run all tests from the map. Don't wrap in a subtest if there is only one test in the file.
+	// The skip patterns are matched against every test of the file before any
+	// of them runs, so that -run on a test name does not make a pattern look
+	// unused. A file with one test is matched like the others, by its file name
+	// followed by the test name.
 	keys := sortedMapKeys(m)
+	skips := make([]string, len(keys))
+	for i, key := range keys {
+		skips[i], _ = tm.findSkip(name + "/" + key)
+	}
+	tm.filesChecked.Add(1)
+
+	// Run all tests from the map. Don't wrap in a subtest if there is only one test in the file.
 	if len(keys) == 1 {
+		if skips[0] != "" {
+			t.Skip(skips[0])
+		}
 		runTestFunc(runTest, t, name, m, keys[0])
 	} else {
-		for _, key := range keys {
+		for i, key := range keys {
 			name := name + "/" + key
 			t.Run(key, func(t *testing.T) {
-				if r, _ := tm.findSkip(name); r != "" {
-					t.Skip(r)
+				if skips[i] != "" {
+					t.Skip(skips[i])
 				}
 				runTestFunc(runTest, t, name, m, key)
 			})
