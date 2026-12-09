@@ -225,6 +225,12 @@ const (
 	SwapNComputationCost    = Swap7ComputationCost // 199, highest of Swap1..Swap16
 	ExchangeComputationCost = Swap7ComputationCost // 199, a swap of two stack items like SWAPN
 
+	// computation cost added at AmsterdamCompatible (EIP-7843)
+	// PROVISIONAL: not measured. SLOTNUM pushes one uint64 of the block context, the
+	// same work as GASLIMIT (166), NUMBER (202) and TIMESTAMP (265). The value is the
+	// highest of the three, so that the execution time limit is not undercounted.
+	SlotNumComputationCost = TimestampComputationCost // 265
+
 	OpcodeComputationCostLimit         = 100000000      // 100ms
 	OpcodeComputationCostLimitCancun   = 150000000      // 150ms
 	OpcodeComputationCostLimitInfinite = math.MaxUint64 // pass it to disable computation cost checks

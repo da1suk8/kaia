@@ -61,6 +61,8 @@ func EnableEIP(eipNum int, jt *JumpTable) error {
 		enable7939(jt)
 	case 8024:
 		enable8024(jt)
+	case 7843:
+		enable7843(jt)
 	default:
 		return fmt.Errorf("undefined eip %d", eipNum)
 	}
@@ -392,6 +394,25 @@ func enable8024(jt *JumpTable) {
 		minStack:        minStack(2, 0),
 		maxStack:        maxStack(0, 0),
 		computationCost: params.ExchangeComputationCost,
+	}
+}
+
+// opSlotNum implements the SLOTNUM opcode. It pushes the slot number of the block
+// context. What that number is on Kaia is decided where the block context is built
+// (slotNumber in blockchain/evm.go), not here.
+func opSlotNum(pc *uint64, interpreter *EVMInterpreter, scope *ScopeContext) ([]byte, error) {
+	scope.Stack.push(new(uint256.Int).SetUint64(interpreter.evm.Context.SlotNum))
+	return nil, nil
+}
+
+// enable7843 applies EIP-7843 (SLOTNUM opcode)
+func enable7843(jt *JumpTable) {
+	jt[SLOTNUM] = &operation{
+		execute:         opSlotNum,
+		constantGas:     GasQuickStep,
+		minStack:        minStack(0, 1),
+		maxStack:        maxStack(0, 1),
+		computationCost: params.SlotNumComputationCost,
 	}
 }
 

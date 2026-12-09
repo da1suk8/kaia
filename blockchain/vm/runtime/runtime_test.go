@@ -786,6 +786,115 @@ func TestEIP8024(t *testing.T) {
 	}
 }
 
+// TestEIP7843 runs SLOTNUM through the whole interpreter on both sides of the fork
+// block. Before the fork 0x4b is undefined. After it the opcode pushes the slot number
+// of the block context, whatever that is: the block number is set to another value on
+// purpose, because what Kaia puts into the block context is decided in
+// blockchain.NewEVMBlockContext, not in the opcode.
+func TestEIP7843(t *testing.T) {
+	const forkBlock = 50
+	config := params.TestKaiaConfig("permissionless")
+	config.AmsterdamCompatibleBlock = big.NewInt(forkBlock)
+
+	var (
+		word      = func(v uint64) string { return fmt.Sprintf("%064x", v) }
+		slotNum   = "4b"
+		number    = "43"
+		storeTop0 = "5f52"     // PUSH0 MSTORE: pop the top into memory[0x00]
+		storeTop1 = "602052"   // PUSH1 0x20 MSTORE
+		return1   = "60205ff3" // PUSH1 0x20 PUSH0 RETURN
+		return2   = "60405ff3"
+		push0     = "5f"
+		stop      = "00"
+	)
+	const invalid = "invalid opcode 0x4b"
+
+	tests := []struct {
+		name     string
+		codeHex  string
+		slotNum  uint64
+		gasLimit uint64 // 0 means 1,000,000
+		// after the fork
+		wantRet string
+		wantErr string
+	}{
+		{
+			name:    "SLOTNUM pushes the slot number of the block context",
+			codeHex: slotNum + storeTop0 + return1,
+			slotNum: 0x1122334455667788,
+			wantRet: word(0x1122334455667788),
+		},
+		{
+			name:    "slot number 0",
+			codeHex: slotNum + storeTop0 + return1,
+			slotNum: 0,
+			wantRet: word(0),
+		},
+		{
+			// A uint64 in a 32-byte word: the upper 24 bytes are zero.
+			name:    "the largest slot number",
+			codeHex: slotNum + storeTop0 + return1,
+			slotNum: ^uint64(0),
+			wantRet: strings.Repeat("00", 24) + strings.Repeat("ff", 8),
+		},
+		{
+			name:    "SLOTNUM does not read the block number",
+			codeHex: slotNum + storeTop0 + number + storeTop1 + return2,
+			slotNum: 7,
+			wantRet: word(7) + word(forkBlock),
+		},
+		{
+			name:    "SLOTNUM on a full stack",
+			codeHex: strings.Repeat(push0, 1024) + slotNum,
+			slotNum: 7,
+			wantErr: "stack limit reached 1024 (1023)",
+		},
+		{
+			name:     "SLOTNUM costs 2 gas",
+			codeHex:  slotNum + stop,
+			slotNum:  7,
+			gasLimit: 2,
+		},
+		{
+			name:     "SLOTNUM with 1 gas",
+			codeHex:  slotNum + stop,
+			slotNum:  7,
+			gasLimit: 1,
+			wantErr:  "out of gas",
+		},
+	}
+
+	run := func(codeHex string, blockNumber int64, slot, gasLimit uint64) (string, string) {
+		if gasLimit == 0 {
+			gasLimit = 1_000_000
+		}
+		ret, _, err := Execute(common.FromHex(codeHex), nil, &Config{
+			ChainConfig: config,
+			BlockNumber: big.NewInt(blockNumber),
+			SlotNum:     slot,
+			GasLimit:    gasLimit,
+		})
+		if err != nil {
+			return "", err.Error()
+		}
+		return common.Bytes2Hex(ret), ""
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ret, errMsg := run(tc.codeHex, forkBlock, tc.slotNum, tc.gasLimit)
+			if ret != tc.wantRet || errMsg != tc.wantErr {
+				t.Errorf("after the fork: ret %q err %q, want ret %q err %q", ret, errMsg, tc.wantRet, tc.wantErr)
+			}
+			// Before the fork every case stops at the undefined opcode.
+			ret, errMsg = run(tc.codeHex, forkBlock-1, tc.slotNum, tc.gasLimit)
+			if ret != "" || errMsg != invalid {
+				t.Errorf("before the fork: ret %q err %q, want err %q", ret, errMsg, invalid)
+			}
+		})
+	}
+}
+
 // TestEIP7954 runs contract creation through the whole interpreter on both sides of the
 // Amsterdam fork block. EIP-7954 raises the code size limit from 24576 to 65536 bytes and
 // the initcode size limit from 49152 to 131072 bytes; no gas constant changes.

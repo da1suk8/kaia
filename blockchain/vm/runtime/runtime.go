@@ -54,6 +54,7 @@ type Config struct {
 	BaseFee     *big.Int
 	BlobBaseFee *big.Int
 	BlobHashes  []common.Hash
+	SlotNum     uint64
 
 	State     *state.StateDB
 	GetHashFn func(n uint64) common.Hash

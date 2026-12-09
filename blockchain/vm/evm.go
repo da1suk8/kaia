@@ -122,6 +122,7 @@ type BlockContext struct {
 	BaseFee     *big.Int       // Provides information for BASEFEE
 	BlobBaseFee *big.Int       // Provides information for BLOBBASEFEE
 	Random      common.Hash    // Provides information for RANDOM
+	SlotNum     uint64         // Provides information for SLOTNUM
 }
 
 // TxContext provides the EVM with information about a transaction.

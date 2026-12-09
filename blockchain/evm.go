@@ -95,7 +95,25 @@ func NewEVMBlockContext(header *types.Header, chain ChainContext, author *common
 		BaseFee:     baseFee,
 		BlobBaseFee: blobBaseFee,
 		Random:      random,
+		SlotNum:     slotNumber(header),
 	}
+}
+
+// slotNumber returns what the SLOTNUM opcode (EIP-7843) pushes in the block of the
+// given header.
+//
+// On Ethereum the consensus layer computes the slot number and the execution layer
+// reads it from the header field slotNumber. Kaia has no slots, no consensus layer
+// client and no such header field, so the value has to come from what the header
+// already has.
+//
+// PROVISIONAL: the block number, that is, one slot per block. The value is not
+// decided. The alternatives are the constant 0 (what BLOBBASEFEE returned between
+// Cancun and Osaka) and a value derived from header.Time. Changing the choice means
+// changing the return statement below; TestEIP7843_BlockContext and
+// TestEIP7843_Blocks pin the value and change with it.
+func slotNumber(header *types.Header) uint64 {
+	return header.Number.Uint64()
 }
 
 // NewEVMTxContext creates a new transaction context for a single transaction.

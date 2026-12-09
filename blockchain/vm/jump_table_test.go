@@ -121,6 +121,41 @@ func TestEIP8024JumpTable(t *testing.T) {
 	require.Equal(t, uint64(199), AmsterdamInstructionSet[EXCHANGE].computationCost)
 }
 
+// SLOTNUM (EIP-7843) is defined only from the Amsterdam table on.
+func TestEIP7843JumpTable(t *testing.T) {
+	require.Equal(t, OpCode(0x4b), SLOTNUM)
+	require.Equal(t, "SLOTNUM", SLOTNUM.String())
+	require.Equal(t, SLOTNUM, StringToOp("SLOTNUM"))
+
+	before := map[string]*JumpTable{
+		"Constantinople": &ConstantinopleInstructionSet,
+		"Istanbul":       &IstanbulInstructionSet,
+		"London":         &LondonInstructionSet,
+		"Kore":           &KoreInstructionSet,
+		"Shanghai":       &ShanghaiInstructionSet,
+		"Cancun":         &CancunInstructionSet,
+		"Prague":         &PragueInstructionSet,
+		"Osaka":          &OsakaInstructionSet,
+		"Permissionless": &PermissionlessInstructionSet,
+	}
+	for name, table := range before {
+		require.Nil(t, table[SLOTNUM], name)
+	}
+
+	operation := AmsterdamInstructionSet[SLOTNUM]
+	require.NotNil(t, operation)
+	require.Equal(t, uint64(2), operation.constantGas) // the EIP's value, as NUMBER and TIMESTAMP
+	require.Nil(t, operation.dynamicGas)
+	require.Nil(t, operation.memorySize)
+	require.Equal(t, 0, operation.minStack)
+	require.Equal(t, int(params.StackLimit)-1, operation.maxStack)
+	require.Equal(t, uint64(params.SlotNumComputationCost), operation.computationCost)
+	require.Equal(t, uint64(265), operation.computationCost)
+	// SLOTNUM is priced like the opcodes that push one value of the block context.
+	require.Equal(t, AmsterdamInstructionSet[NUMBER].constantGas, operation.constantGas)
+	require.Equal(t, AmsterdamInstructionSet[TIMESTAMP].constantGas, operation.constantGas)
+}
+
 // TestEIP7708JumpTable pins which SELFDESTRUCT runs once the Amsterdam fork is on. The
 // EIP-7708 log is emitted by opSelfdestruct6780 only: opSelfdestruct, which Cancun
 // replaced, is not in the Amsterdam table. SELFDESTRUCT has no computation cost.
