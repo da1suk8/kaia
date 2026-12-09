@@ -236,6 +236,25 @@ func Kip113Mock(kip113LogicAddr common.Address) Option {
 	}
 }
 
+// AllocateDeterministicFactory puts the EIP-7997 CREATE2 factory into the genesis state,
+// with nonce 1 as the EIP specifies for a genesis account. It is the same account that the
+// factory's keyless creation transaction makes, so a new network does not depend on that
+// transaction (fixed gas price and gas limit, no chain id) staying valid.
+// The factory needs CREATE2 only, which every Kaia network has from genesis, so this does
+// not depend on any hard fork.
+func AllocateDeterministicFactory() Option {
+	return func(genesis *blockchain.Genesis) {
+		if genesis.Alloc == nil {
+			genesis.Alloc = make(blockchain.GenesisAlloc)
+		}
+		genesis.Alloc[params.DeterministicFactoryAddress] = blockchain.GenesisAccount{
+			Nonce:   1,
+			Code:    params.DeterministicFactoryCode,
+			Balance: big.NewInt(0),
+		}
+	}
+}
+
 func ChainID(chainID *big.Int) Option {
 	return func(genesis *blockchain.Genesis) {
 		genesis.Config.ChainID = chainID

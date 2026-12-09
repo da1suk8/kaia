@@ -859,6 +859,11 @@ func Gen(ctx *cli.Context) error {
 		}
 	}
 
+	// EIP-7997: every new network gets the deterministic CREATE2 factory in its genesis.
+	// Not tied to a fork flag: the factory works on every fork, and the EIP has no change
+	// at the fork block.
+	genesis.AllocateDeterministicFactory()(genesisJson)
+
 	genesisJsonBytes, _ = json.MarshalIndent(genesisJson, "", "    ")
 	genValidatorKeystore(privKeys)
 	lastIssuedPortNum = uint16(ctx.Int(p2pPortFlag.Name))
