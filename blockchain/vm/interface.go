@@ -72,6 +72,9 @@ type StateDB interface {
 	HasSelfDestructed(common.Address) bool
 
 	SelfDestruct6780(common.Address)
+	// SelfDestruct8246 is SelfDestruct6780 from the Amsterdam fork on: the account
+	// keeps the balance it has when the transaction is finalised (EIP-8246).
+	SelfDestruct8246(common.Address)
 
 	// UpdateKey updates the account's key with the given key.
 	UpdateKey(addr common.Address, newKey accountkey.AccountKey, currentBlockNumber uint64) error

@@ -83,6 +83,9 @@ type eip7708Case struct {
 	// Both get the receipt's transaction and the state as it was before the block.
 	plain func(c eip7708Ctx) []eip7708Log
 	want  func(c eip7708Ctx) []eip7708Log
+	// keeps says that the transaction leaves an account in the fork block that it does not
+	// leave before the fork: the balance that SELFDESTRUCT no longer burns (EIP-8246).
+	keeps bool
 }
 
 // eip7708Ctx carries what an expectation may depend on.
@@ -104,6 +107,16 @@ type eip7708Result struct {
 // eip7708Run generates the two blocks with the fork at forkBlock (nil: no fork), imports them
 // into a second database, which re-executes and validates them, and returns both views.
 func eip7708Run(t *testing.T, forkBlock *big.Int, alloc GenesisAlloc, cases []eip7708Case) *eip7708Result {
+	return eip7708RunBlocks(t, forkBlock, eip7708ForkBlock, alloc, func(_ int, gen *BlockGen) {
+		for j, c := range cases {
+			gen.AddTx(c.tx(t, gen, gen.TxNonce(eip7708Sender)))
+			require.Len(t, gen.receipts, j+1)
+		}
+	})
+}
+
+// eip7708RunBlocks is eip7708Run for n blocks that fill adds the transactions to.
+func eip7708RunBlocks(t *testing.T, forkBlock *big.Int, n int, alloc GenesisAlloc, fill func(i int, gen *BlockGen)) *eip7708Result {
 	config := params.TestKaiaConfig("permissionless")
 	config.AmsterdamCompatibleBlock = forkBlock
 	require.NoError(t, fork.SetHardForkBlockNumberConfig(config))
@@ -119,22 +132,19 @@ func eip7708Run(t *testing.T, forkBlock *big.Int, alloc GenesisAlloc, cases []ei
 		gspec   = &Genesis{Config: config, Alloc: full}
 		genesis = gspec.MustCommit(db)
 	)
-	blocks, receipts := GenerateChain(config, genesis, faker.NewFaker(), db, eip7708ForkBlock, func(i int, gen *BlockGen) {
+	blocks, receipts := GenerateChain(config, genesis, faker.NewFaker(), db, n, func(i int, gen *BlockGen) {
 		gen.SetRewardbase(eip7708Rewardbase)
-		for j, c := range cases {
-			gen.AddTx(c.tx(t, gen, gen.TxNonce(eip7708Sender)))
-			require.Len(t, gen.receipts, j+1)
-		}
+		fill(i, gen)
 	})
-	require.Len(t, blocks, eip7708ForkBlock)
+	require.Len(t, blocks, n)
 
 	chaindb := database.NewMemoryDBManager()
 	gspec.MustCommit(chaindb)
 	chain, err := NewBlockChain(chaindb, nil, config, faker.NewFaker(), vm.Config{})
 	require.NoError(t, err)
 	t.Cleanup(chain.Stop)
-	n, err := chain.InsertChain(blocks)
-	require.NoError(t, err, "import failed at block %d", n)
+	failed, err := chain.InsertChain(blocks)
+	require.NoError(t, err, "import failed at block %d", failed)
 	require.Equal(t, blocks[len(blocks)-1].Hash(), chain.CurrentBlock().Hash())
 
 	res := &eip7708Result{blocks: blocks, receipts: receipts, chain: chain}
@@ -234,13 +244,23 @@ func eip7708Check(t *testing.T, alloc GenesisAlloc, cases []eip7708Case) *eip770
 	require.Equal(t, noFork.blocks[0].Hash(), res.blocks[0].Hash(), "the block before the fork changed")
 	require.Equal(t, noFork.blocks[0].ReceiptHash(), res.blocks[0].ReceiptHash())
 	require.False(t, types.BloomLookup(res.blocks[0].Bloom(), system))
-	// The fork block differs through the receipts (logs and bloom), not through the state.
+	// The fork block differs through the receipts (logs and bloom), not through the state:
+	// a log does not change the state. Only the cases in which EIP-8246, active from the
+	// same block, keeps a balance that was burnt before leave a different state.
 	require.True(t, anyAfter, "no transfer log after the fork")
 	require.NotEqual(t, noFork.blocks[1].ReceiptHash(), res.blocks[1].ReceiptHash())
 	require.NotEqual(t, noFork.blocks[1].Bloom(), res.blocks[1].Bloom())
 	require.True(t, types.BloomLookup(res.blocks[1].Bloom(), system))
 	require.True(t, types.BloomLookup(res.blocks[1].Bloom(), params.EthTransferLogEvent))
-	require.Equal(t, noFork.blocks[1].Root(), res.blocks[1].Root(), "the log must not change the state")
+	keeps := false
+	for _, c := range cases {
+		keeps = keeps || c.keeps
+	}
+	if keeps {
+		require.NotEqual(t, noFork.blocks[1].Root(), res.blocks[1].Root(), "EIP-8246 must change the state")
+	} else {
+		require.Equal(t, noFork.blocks[1].Root(), res.blocks[1].Root(), "the log must not change the state")
+	}
 	return res
 }
 
@@ -570,30 +590,6 @@ func TestEIP7708_TransferLogs(t *testing.T) {
 			},
 		},
 		{
-			// The contract is deleted and its balance is burnt. EIP-7708 has no burn log;
-			// EIP-8246 removes this burn.
-			name:   "SELFDESTRUCT to oneself in the creating transaction",
-			tx:     eip7708Legacy(nil, 5, []byte{byte(vm.ADDRESS), byte(vm.SELFDESTRUCT)}),
-			status: ok,
-			want: func(c eip7708Ctx) []eip7708Log {
-				return []eip7708Log{transfer(sender, crypto.CreateAddress(sender, c.tx.Nonce()), 5)}
-			},
-		},
-		{
-			// The child is marked for deletion and then receives 3, which is burnt when the
-			// transaction is finalized. The transfer to it is logged, the burn is not.
-			name: "value sent to a contract marked for deletion", tx: eip7708Legacy(&factoryBurn, 10, nil), status: ok,
-			want: func(c eip7708Ctx) []eip7708Log {
-				child := created(c, factoryBurn)
-				return []eip7708Log{
-					transfer(sender, factoryBurn, 10),
-					transfer(factoryBurn, child, 5),
-					transfer(child, beneficiary, 5),
-					transfer(factoryBurn, child, 3),
-				}
-			},
-		},
-		{
 			// EIP-7702. The authorization is applied before the call, so the recipient
 			// already runs the delegate's code. The recipient of the log is the account
 			// that delegates, never the account that holds the code.
@@ -630,28 +626,64 @@ func TestEIP7708_TransferLogs(t *testing.T) {
 			},
 		},
 	}
-	res := eip7708Check(t, alloc, cases)
-
-	// What EIP-7708 does not log, before EIP-8246: the two ways in which SELFDESTRUCT
-	// still burns a balance. Both contracts are gone after the block and no log tells
-	// where their balance went.
-	logsOf := func(name string) []*types.Log {
-		for i, c := range cases {
-			if c.name == name {
-				return res.receipts[1][i].Logs
-			}
-		}
-		t.Fatalf("no case %q", name)
-		return nil
+	// The two ways in which SELFDESTRUCT burnt a balance before EIP-8246. The logs are
+	// the ones that EIP-7708 alone gives: with the burn gone there is nothing to add,
+	// and the kept balance has not moved. What changes is the state, so these cases are
+	// checked apart from the ones above, whose state must not change.
+	keptCases := []eip7708Case{
+		{
+			// Before the fork the contract is deleted and its balance is burnt. From the
+			// fork on the balance stays where it is, so there is still only one log.
+			name:   "SELFDESTRUCT to oneself in the creating transaction",
+			tx:     eip7708Legacy(nil, 5, []byte{byte(vm.ADDRESS), byte(vm.SELFDESTRUCT)}),
+			status: ok,
+			want: func(c eip7708Ctx) []eip7708Log {
+				return []eip7708Log{transfer(sender, crypto.CreateAddress(sender, c.tx.Nonce()), 5)}
+			},
+			keeps: true,
+		},
+		{
+			// The child is marked for self-destruction and then receives 3. Before the
+			// fork the 3 are burnt when the transaction is finalized; from the fork on
+			// the child keeps them. The transfer to it is logged either way.
+			name: "value sent to a contract marked for self-destruction", tx: eip7708Legacy(&factoryBurn, 10, nil), status: ok,
+			want: func(c eip7708Ctx) []eip7708Log {
+				child := created(c, factoryBurn)
+				return []eip7708Log{
+					transfer(sender, factoryBurn, 10),
+					transfer(factoryBurn, child, 5),
+					transfer(child, beneficiary, 5),
+					transfer(factoryBurn, child, 3),
+				}
+			},
+			keeps: true,
+		},
 	}
-	post := res.post[1]
-	burnt := common.BytesToAddress(logsOf("SELFDESTRUCT to oneself in the creating transaction")[0].Topics[2].Bytes())
-	require.False(t, post.Exist(burnt), "the contract that destroyed itself still exists")
-	require.Zero(t, post.GetBalance(burnt).Sign())
-	child := common.BytesToAddress(logsOf("value sent to a contract marked for deletion")[3].Topics[2].Bytes())
-	require.False(t, post.Exist(child), "the child that was marked for deletion still exists")
-	require.Zero(t, post.GetBalance(child).Sign())
+	res := eip7708Check(t, alloc, cases)
+	kept := eip7708Check(t, alloc, keptCases)
+
+	// Before the fork both contracts are gone after the block and no log tells where their
+	// balance went. In the fork block EIP-8246 keeps the balance: the account is still
+	// there, without code and with nonce 0. Each block creates its own two contracts.
+	for b, after := range []bool{false, true} {
+		var (
+			pre, post = kept.pre[b], kept.post[b]
+			self      = crypto.CreateAddress(sender, kept.blocks[b].Transactions()[0].Nonce())
+			child     = crypto.CreateAddress(factoryBurn, pre.GetNonce(factoryBurn))
+		)
+		require.Equal(t, after, post.Exist(self), "block %d: the contract that destroyed itself", b+1)
+		require.Equal(t, after, post.Exist(child), "block %d: the child that was marked", b+1)
+		if after {
+			require.Equal(t, uint64(5), post.GetBalance(self).Uint64())
+			require.Equal(t, uint64(3), post.GetBalance(child).Uint64())
+		}
+		for _, addr := range []common.Address{self, child} {
+			require.Zero(t, post.GetNonce(addr))
+			require.Zero(t, post.GetCodeSize(addr))
+		}
+	}
 	// A contract that existed before the transaction keeps the balance it sends to itself.
+	post := res.post[1]
 	require.Equal(t, uint64(14), post.GetBalance(destructSelf).Uint64())
 
 	// The delegated account holds the delegation designator and received the value:

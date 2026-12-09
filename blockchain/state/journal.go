@@ -105,6 +105,12 @@ type (
 		prev        bool // whether account had already self-destructed
 		prevbalance *big.Int
 	}
+	// selfDestruct8246Change is the mark of SelfDestruct8246, which leaves the balance alone.
+	selfDestruct8246Change struct {
+		account         *common.Address
+		prev            bool // whether account had already self-destructed
+		prevKeepBalance bool
+	}
 
 	// Changes to individual accounts.
 	balanceChange struct {
@@ -187,6 +193,18 @@ func (ch selfDestructChange) revert(s *StateDB) {
 }
 
 func (ch selfDestructChange) dirtied() *common.Address {
+	return ch.account
+}
+
+func (ch selfDestruct8246Change) revert(s *StateDB) {
+	obj := s.getStateObject(*ch.account)
+	if obj != nil {
+		obj.selfDestructed = ch.prev
+		obj.keepBalance = ch.prevKeepBalance
+	}
+}
+
+func (ch selfDestruct8246Change) dirtied() *common.Address {
 	return ch.account
 }
 

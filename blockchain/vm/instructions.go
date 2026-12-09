@@ -865,11 +865,20 @@ func opSelfdestruct6780(pc *uint64, interpreter *EVMInterpreter, scope *ScopeCon
 	)
 	interpreter.evm.StateDB.SubBalance(this, balance)
 	interpreter.evm.StateDB.AddBalance(beneficiary, balance)
-	interpreter.evm.StateDB.SelfDestruct6780(this)
+	if interpreter.evm.chainRules.IsAmsterdam {
+		// EIP-8246: a contract created in the same transaction is still marked for
+		// self-destruction, but its balance is no longer burnt. With the contract itself
+		// as the beneficiary the balance stays (the two lines above cancel out), and
+		// whatever the account holds when the transaction is finalised is kept.
+		interpreter.evm.StateDB.SelfDestruct8246(this)
+	} else {
+		// Marks a contract created in the same transaction and clears its balance. With
+		// the contract itself as the beneficiary that burns the balance.
+		interpreter.evm.StateDB.SelfDestruct6780(this)
+	}
 	// EIP-7708: emit a transfer log for the moved balance. With the contract itself as
-	// the beneficiary nothing moves, so there is no log. The balance that a contract
-	// created in the same transaction burns that way is not logged either: EIP-7708
-	// leaves the burn to EIP-8246, which removes it.
+	// the beneficiary nothing moves, so there is no log. EIP-8246 removes the burn that
+	// SELFDESTRUCT used to cause in that case, so there is no burn to log either.
 	if interpreter.evm.chainRules.IsAmsterdam && balance.Sign() != 0 && this != beneficiary {
 		interpreter.evm.StateDB.AddLog(types.EthTransferLog(this, beneficiary, balance, interpreter.evm.Context.BlockNumber.Uint64()))
 	}

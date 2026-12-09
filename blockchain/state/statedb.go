@@ -610,6 +610,28 @@ func (s *StateDB) SelfDestruct6780(addr common.Address) {
 	}
 }
 
+// SelfDestruct8246 is SelfDestruct6780 without the burn (EIP-8246). A contract created
+// in the same transaction is marked as self-destructed, but its balance is left alone.
+// When the transaction is finalised the account loses its code, storage and nonce; the
+// balance it has at that point, including value that arrived after the mark, is kept
+// (see keepBalanceOnly). With a zero balance the account is deleted as before.
+//
+// The caller decides by the fork rules which of the two functions to call. The mark
+// carries that decision to Finalise and Commit, which do not know the rules.
+func (s *StateDB) SelfDestruct8246(addr common.Address) {
+	stateObject := s.getStateObject(addr)
+	if stateObject == nil || !stateObject.created {
+		return
+	}
+	s.journal.append(selfDestruct8246Change{
+		account:         &addr,
+		prev:            stateObject.selfDestructed,
+		prevKeepBalance: stateObject.keepBalance,
+	})
+	stateObject.markSelfdestructed()
+	stateObject.keepBalance = true
+}
+
 // SetTransientState sets transient storage for a given account. It
 // adds the change to the journal so that it can be rolled back
 // to its previous value if there is a revert.
@@ -1082,6 +1104,11 @@ func (stateDB *StateDB) Finalise(deleteEmptyObjects bool, setStorageRoot bool) {
 			continue
 		}
 
+		// EIP-8246: a self-destructed account that still has a balance is not deleted.
+		// The balance-only account that replaces it is updated like any other account.
+		if so.survivesSelfDestruct() {
+			so = stateDB.keepBalanceOnly(so)
+		}
 		if so.selfDestructed || (deleteEmptyObjects && so.empty()) {
 			stateDB.deleteStateObject(so)
 
@@ -1114,6 +1141,30 @@ func (stateDB *StateDB) Finalise(deleteEmptyObjects bool, setStorageRoot bool) {
 		}
 		stateDB.stateObjectsDirtyStorage = make(map[common.Address]struct{})
 	}
+}
+
+// keepBalanceOnly replaces a self-destructed account by an account that has only its
+// balance (EIP-8246: nonce 0, no code, no storage, balance unchanged) and returns the
+// new object. The state package has no fork rules; so.survivesSelfDestruct tells
+// whether this applies.
+//
+// EIP-8246 does not say what the account is in terms of Kaia's account types. Here it is
+// the account that a value transfer to an unused address creates: an externally owned
+// account with AccountKeyLegacy. That is the closest to the EIP (the remnant cannot be
+// told from an address that was only ever funded), Kaia's value transfer transaction
+// types can still send to it, and a later CREATE2 can deploy to it again.
+func (s *StateDB) keepBalanceOnly(so *stateObject) *stateObject {
+	acc, err := account.NewAccountWithType(account.ExternallyOwnedAccountType)
+	if err != nil {
+		logger.Error("An error occurred on call NewAccountWithType", "err", err)
+	}
+	// The contract was created in this transaction, so its code and storage have reached
+	// neither the tries nor the snapshot, and there is nothing to remove: dropping the
+	// object is enough. The new account is written like any other updated account.
+	newobj := newObject(s, so.address, acc)
+	newobj.setBalance(new(big.Int).Set(so.Balance()))
+	s.setStateObject(newobj)
+	return newobj
 }
 
 // IntermediateRoot computes the current root hash of the state statedb.
@@ -1159,6 +1210,11 @@ func (s *StateDB) Commit(deleteEmptyObjects bool) (root common.Hash, err error) 
 	// Commit objects to the trie.
 	for addr, stateObject := range s.stateObjects {
 		_, isDirty := s.stateObjectsDirty[addr]
+		// EIP-8246, for a caller that commits a transaction without Finalise: the
+		// self-destructed account that still has a balance is not deleted here either.
+		if stateObject.survivesSelfDestruct() {
+			stateObject, isDirty = s.keepBalanceOnly(stateObject), true
+		}
 		switch {
 		case stateObject.selfDestructed || (isDirty && deleteEmptyObjects && stateObject.empty()):
 			// If the object has been removed, don't bother syncing it

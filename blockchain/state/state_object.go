@@ -104,6 +104,11 @@ type stateObject struct {
 	// is still accessible in the scope of same transaction.
 	selfDestructed bool
 
+	// Flag whether the account was marked as self-destructed under EIP-8246. Such an
+	// account keeps its balance: if the balance is not zero when the transaction is
+	// finalised, the account is not deleted but replaced by a balance-only account.
+	keepBalance bool
+
 	// Flag whether the account was marked as deleted. A self-destructed account
 	// or an account that is considered as empty will be marked as deleted at
 	// the end of transaction and no longer accessible anymore.
@@ -161,6 +166,13 @@ func (s *stateObject) setError(err error) {
 
 func (s *stateObject) markSelfdestructed() {
 	s.selfDestructed = true
+}
+
+// survivesSelfDestruct reports whether the self-destructed account is kept as a
+// balance-only account when the transaction is finalised (EIP-8246). With a zero
+// balance it is deleted like every other self-destructed account.
+func (s *stateObject) survivesSelfDestruct() bool {
+	return s.selfDestructed && s.keepBalance && s.Balance().Sign() != 0
 }
 
 func (s *stateObject) touch() {
@@ -482,6 +494,7 @@ func (s *stateObject) deepCopy(db *StateDB) *stateObject {
 	stateObject.dirtyStorage = s.dirtyStorage.Copy()
 	stateObject.originStorage = s.originStorage.Copy()
 	stateObject.selfDestructed = s.selfDestructed
+	stateObject.keepBalance = s.keepBalance
 	stateObject.dirtyCode = s.dirtyCode
 	stateObject.deleted = s.deleted
 	return stateObject

@@ -538,6 +538,18 @@ func (mr *MockStateDBMockRecorder) SelfDestruct6780(arg0 interface{}) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SelfDestruct6780", reflect.TypeOf((*MockStateDB)(nil).SelfDestruct6780), arg0)
 }
 
+// SelfDestruct8246 mocks base method.
+func (m *MockStateDB) SelfDestruct8246(arg0 common.Address) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SelfDestruct8246", arg0)
+}
+
+// SelfDestruct8246 indicates an expected call of SelfDestruct8246.
+func (mr *MockStateDBMockRecorder) SelfDestruct8246(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SelfDestruct8246", reflect.TypeOf((*MockStateDB)(nil).SelfDestruct8246), arg0)
+}
+
 // SetCode mocks base method.
 func (m *MockStateDB) SetCode(arg0 common.Address, arg1 []byte) error {
 	m.ctrl.T.Helper()
